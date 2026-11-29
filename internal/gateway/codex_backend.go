@@ -3475,6 +3475,9 @@ func callItemIDs(body []byte) []byte {
 // too long. Expected a string with maximum length 64, but got a string
 // with length 428 instead." — and, the tail being the character
 // refusal's alone, every turn of the session after it the same way.
+// A call_id over the 64 is refused in the same words under
+// 'input[n].call_id' ("got a string with length 87", IotXws97689 on X),
+// which boundCallIDs mends as plainItemIDs mends an id.
 // It is the tail within 1000 characters of the head: the regexp
 // .{0,1000}? it was unrolled to 88kB of program, held from start to exit.
 func itemIDRefusal(b []byte) bool {
@@ -3493,12 +3496,13 @@ func itemIDRefusal(b []byte) bool {
 	return false
 }
 
-var itemIDRefusalHead = lazyre.New(`Invalid 'input\[\d+\]\.id'`)
+var itemIDRefusalHead = lazyre.New(`Invalid 'input\[\d+\]\.(?:call_)?id'`)
 
 // itemIDRefusalTails are the tails an item id refusal words itself in:
 // the id had a character OpenAI's don't have, or was longer than they
 // take. The length tail is OpenAI's own for a string over its schema's
-// bound, which the head's input[n].id holds to item ids alone.
+// bound, which the head's input[n].id and input[n].call_id hold to ids
+// alone.
 var itemIDRefusalTails = [][]byte{
 	[]byte("Expected an ID that contains letters, numbers, underscores, or dashes"),
 	[]byte("Expected a string with maximum length"),
@@ -3725,7 +3729,7 @@ func boundCallIDs(body []byte) []byte {
 // message or call (encrypted_content on any item but reasoning and a
 // compaction).
 var openaiOnly = [][]byte{[]byte(`"internal_chat_message_metadata_passthrough"`),
-	[]byte(`"encrypted_function_args"`), []byte(`"stream_options"`), []byte(`"configuration_update"`),
+	[]byte(`"encrypted_function_args"`), []byte(`"stream_options"`), []byte(`"configuration_update"`), []byte(`"other"`),
 	[]byte(`"` + outputReplay + `"`), []byte(`"encrypted_content"`)}
 
 // outputReplay is what Codex asks OpenAI for with output token replay on
@@ -3744,6 +3748,7 @@ var keepsSeal = map[string]bool{`"reasoning"`: true, `"compaction"`: true, `"com
 // OpenAI's: without its messages' internal metadata, a call's
 // encrypted_function_args, stream_options' reasoning_summary_delivery,
 // configuration_update items (the last one's effort at the top instead),
+// unknown historical items Codex writes as other,
 // output.encrypted_content in its include,
 // and the sealed output (encrypted_content) on a message or call that an
 // OpenAI model wrote earlier in the conversation; and, for a summary ask
@@ -3803,6 +3808,10 @@ func forVendor(p provider.Provider, body []byte, compaction bool) []byte {
 				if e := updateEffort(raw); e != "" {
 					updated = e
 				}
+				continue
+			}
+			if string(it["type"]) == `"other"` {
+				changed = true
 				continue
 			}
 			_, meta := it["internal_chat_message_metadata_passthrough"]
@@ -3891,7 +3900,7 @@ func forVendorChanges(body []byte) bool {
 			return false
 		}
 		typ := string(memberOrNil(it, "type"))
-		if typ == `"configuration_update"` {
+		if typ == `"configuration_update"` || typ == `"other"` {
 			return true
 		}
 		_, meta := memberOf(it, "internal_chat_message_metadata_passthrough")
@@ -4360,7 +4369,7 @@ func inputKindRefused(rec *recorder, err error) bool {
 	return inputKindWords.Match(rec.body.Bytes())
 }
 
-var inputKindWords = lazyre.New(`(?i)unsupported[ _]input[ _]item|unknown item type`)
+var inputKindWords = lazyre.New(`(?i)unsupported[ _]input[ _]item|unknown item type|invalid value:\s*'[^']+'\.?\s*supported values are:\s*(?:'[^']+'\s*,\s*)*(?:and\s+)?'message'`)
 
 // compactFailure names who answered a summary request with a failure — the
 // provider, the model and the provider's base URL — and what it said.
