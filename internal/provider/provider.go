@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
 )
@@ -421,6 +422,16 @@ type Provider struct {
 	// of a key takes it (TakesPassErrors).
 	PassErrors bool `json:"passErrors,omitempty"`
 
+	// StreamOff, `stream=off`, has magpie ask the provider for every reply
+	// whole (Gemini's generateContent, `"stream": false` on the other
+	// APIs), never streamed, and stream it to an agent that asked for a
+	// stream itself (Jacknam23118929 on X: a relay's Gemini API answered
+	// generateContent in 8.7s and left streamGenerateContent hanging with
+	// nothing). Off, the default, a reply is asked streamed. Only a
+	// provider of a key takes it (TakesStreamOff, AsksWhole). It is not
+	// detected yet (#8226).
+	StreamOff bool `json:"streamOff,omitempty"`
+
 	// Patience is how many seconds more a request to this provider alone,
 	// not through a group, may be kept once it has failed in a way that
 	// passes (overloaded, unavailable, rate limited for a moment) and the
@@ -517,8 +528,8 @@ type Provider struct {
 	// HTTP1 has magpie speak HTTP/1.1 to the provider's own hosts, never
 	// HTTP/2 (kepner_53726 on Discord: a company gateway whose HTTP/2
 	// connections broke mid-reply with "tls: bad record MAC" while
-	// HTTP/1.1 to it held). Only a provider the user added takes it
-	// (TakesInsecureTLS), for the hosts of its own base URLs
+	// HTTP/1.1 to it held). A provider the user added and Remote magpie
+	// take it (TakesHTTP1), for the hosts of their own base URLs
 	// (UncheckedHosts); see Via.
 	HTTP1 bool `json:"http1,omitempty"`
 
@@ -1461,8 +1472,8 @@ func Save(p Provider) error {
 		if err := p.checkAddresses(); err != nil {
 			return err
 		}
-		if p.HTTP1 && !p.TakesInsecureTLS() {
-			return fmt.Errorf("%s is a preset's: only a provider you added with your own base URL can be held to HTTP/1.1", p.Name)
+		if p.HTTP1 && !p.TakesHTTP1() {
+			return fmt.Errorf("%s: only a provider you added with your own base URL or Remote magpie can be held to HTTP/1.1", p.Name)
 		}
 		if v := strings.TrimSpace(p.ServerPin); v != "" {
 			if p.ServerPin = netproxy.NormalPin(v); p.ServerPin == "" {
@@ -1576,11 +1587,26 @@ func delistedWith(p Provider, was *Provider) []string {
 // from one typed by hand, so the group stayed in this magpie's list for
 // good (CryptoSarom on X). It comes back with a list that has it
 // (relistPicks). A pick typed by hand was never set aside, and stays.
+//
+// A plugin's list is followed in the background too: the listing after a
+// sign-out sets aside the picks of models gone with the account
+// (plugin.OnRelisted), and an editor open meanwhile still holds them.
 func goneKeptAside(p Provider, was *Provider) ([]string, []string) {
-	if was == nil || len(was.Delisted) == 0 || len(p.Models) == 0 || !p.IsRemoteMagpie() {
+	if was == nil || len(was.Delisted) == 0 || len(p.Models) == 0 {
 		return p.Models, p.Delisted
 	}
+	plugged := false
+	if !p.IsRemoteMagpie() {
+		q, err := Find(p.ID)
+		if err != nil || !q.IsPlugin() {
+			return p.Models, p.Delisted
+		}
+		plugged = true
+	}
 	now := liveIDs(p.ID)
+	if plugged {
+		now = pluginListedIDs(plugin.Cached())[p.ID]
+	}
 	if len(now) == 0 {
 		return p.Models, p.Delisted // no list to tell by
 	}
