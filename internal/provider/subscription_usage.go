@@ -664,7 +664,7 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	moved("grok")
 	if home, err := os.UserHomeDir(); err == nil {
 		if p, ok := codexAccount(home); ok && !hidden["codex"] {
-			if ls := accountsOf("codex"); len(ls) > 1 {
+			if ls := accountsOf("codex"); len(ls) > 1 || p.Account.standIn {
 				fetches = append(fetches, perLogin(via("codex"), ls, accountCard("codex"))...)
 			} else {
 				dir := appdir.CodexHomeIn(home)
@@ -711,6 +711,7 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	fetches = append(fetches, pluginUsageFetches(via, hidden, placed)...)
 	// agy's usage, read only when the user refreshes it (agy_asked.go)
 	fetches = append(fetches, agyCardFetches(ctx, via, hidden)...)
+	fetches = append(fetches, agyTUICardFetches(ctx, via, hidden)...)
 	// each fetch keeps what it read (keepLast) itself: an account's
 	// reading, shared with LoginUsage, is kept once
 	out := make([]SubscriptionQuota, len(fetches))
