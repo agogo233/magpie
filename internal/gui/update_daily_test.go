@@ -94,7 +94,7 @@ func TestUpdateDownloadsOnceADay(t *testing.T) {
 	u.checkByClock()
 	expect("an hour later", "ready", "0.1.11", 1)
 	// the minute loop doesn't ask again for it meanwhile
-	if fetchDue(settings.Settings{}, "found", false, fetchOpen(false, update.FetchedAt(), updateNow()), time.Time{}, updateNow()) {
+	if fetchDue(settings.Settings{NoAutoUpdateSet: true}, "found", false, fetchOpen(false, update.FetchedAt(), updateNow()), time.Time{}, updateNow()) {
 		t.Fatal("the minute loop would fetch within the day")
 	}
 
@@ -116,7 +116,7 @@ func TestUpdateDownloadsOnceADay(t *testing.T) {
 	// the day out: the clock's check downloads the newest out then
 	latest.Store("0.1.13")
 	later(update.FetchEvery)
-	if !fetchDue(settings.Settings{}, "found", false, fetchOpen(false, update.FetchedAt(), updateNow()), time.Time{}, updateNow()) {
+	if !fetchDue(settings.Settings{NoAutoUpdateSet: true}, "found", false, fetchOpen(false, update.FetchedAt(), updateNow()), time.Time{}, updateNow()) {
 		t.Fatal("the minute loop doesn't fetch once the day is out")
 	}
 	u.checkByClock()

@@ -59,7 +59,7 @@ func TestAutoRestartNeedsAReadyUpdate(t *testing.T) {
 		u := &updater{state: state, latest: &update.Release{Version: "0.1.999"}}
 		quick(t, busy, u)
 		u.autoRestart = func() bool { t.Errorf("%s: restarted", state); return true }
-		u.autoTick(settings.Settings{AutoRestart: true})
+		u.autoTick(settings.Settings{AutoRestart: true, NoAutoUpdateSet: true})
 		if w, _ := u.waitingFor(); w {
 			t.Errorf("%s: a restart waits", state)
 		}
@@ -77,7 +77,7 @@ func TestAutoRestartCalledOff(t *testing.T) {
 	quick(t, busy, updates)
 	var restarts atomic.Int32
 	updates.autoRestart = func() bool { restarts.Add(1); return true }
-	on := settings.Settings{AutoRestart: true}
+	on := settings.Settings{AutoRestart: true, NoAutoUpdateSet: true}
 	updates.autoTick(on)
 	mux := http.NewServeMux()
 	updateRoutes(mux, &quitCount{})
@@ -126,7 +126,7 @@ func TestAutoRestartWaitsWhileTheWindowIsUsed(t *testing.T) {
 	}
 
 	using(true) // typing in the Add provider dialog
-	updates.autoTick(settings.Settings{AutoRestart: true})
+	updates.autoTick(settings.Settings{AutoRestart: true, NoAutoUpdateSet: true})
 	if w, _ := updates.waitingFor(); !w {
 		t.Fatal("no restart waits")
 	}
@@ -244,7 +244,7 @@ func TestAutoRestartWaitsWhileTheWindowIsFullScreen(t *testing.T) {
 	updates.autoRestart = func() bool { restarts.Add(1); return true }
 
 	full.Store(true)
-	updates.autoTick(settings.Settings{AutoRestart: true})
+	updates.autoTick(settings.Settings{AutoRestart: true, NoAutoUpdateSet: true})
 	if w, _ := updates.waitingFor(); !w {
 		t.Fatal("no restart waits")
 	}

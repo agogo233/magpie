@@ -76,7 +76,7 @@ func TestUpdateInContainerAsksTheWebhook(t *testing.T) {
 		}
 	}
 	// automatic updates with Restart automatically on: sent already
-	s.AutoRestart = true
+	s.AutoRestart, s.NoAutoUpdate, s.NoAutoUpdateSet = true, false, true
 	was := update.HookNow()
 	u.autoTick(s)
 	if now := update.HookNow(); now != was {
