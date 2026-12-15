@@ -519,6 +519,7 @@ func (c *continuation) unecho(s string) string {
 // client's own protocol, as it used to.
 func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p provider.Provider, from, to provider.Protocol, request *Request, model string, zen *zenReply, u *Usage) (int, string) {
 	sw := newSSEWriter(w)
+	sw.member = memberWriterOf(r)
 	enc := encoder(from, sw, request, u)
 	free := request.Free
 	cont := &continuation{mode: prefillHow(p, to, model)}
@@ -731,7 +732,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p))
 				attemptSee := see
 				if names := textCallNames(request.Tools); names != nil {
-					t := &textCallSee{names: names, see: see}
+					t := &textCallSee{names: names, aliases: zen.textCallAliases(names), see: see}
 					attemptSee, held = t.event, t.release
 				}
 				ended := false // the upstream said its reply ended
