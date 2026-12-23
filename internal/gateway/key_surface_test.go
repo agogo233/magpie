@@ -53,10 +53,13 @@ var keySurfaceNeither = []string{
 	// artifacts' pages and the Magpie Browser extension
 	"GET " + ArtifactPagePath + "{ref}", "GET " + ArtifactPagePath + "{ref}/{path...}",
 	"POST " + ArtifactPagePath + "{ref}/_api/db", "GET " + ArtifactPagePath + "{ref}/_api/events",
-	"POST " + ArtifactPagePath + "{ref}/_api/publish", "POST " + ArtifactPagePath + "{ref}/_api/meta",
+	"POST " + ArtifactPagePath + "{ref}/_api/publish", "POST " + ArtifactPagePath + "{ref}/_api/meta", "POST " + ArtifactPagePath + "{ref}/_api/search",
 	"POST " + ArtifactPagePath + "{ref}/_api/upload", "POST " + ArtifactPagePath + "{ref}/_api/assets",
+	"POST " + ArtifactPagePath + "{ref}/_api/comment-image", "GET " + ArtifactPagePath + "{ref}/_api/comment-image/{img}",
 	"GET " + ArtifactPagePath + "{ref}/_api/shell",
 	"POST " + ArtifactPagePath + "{ref}/_api/files",
+	"POST " + ArtifactPagePath + "{ref}/_api/reads", "GET " + ArtifactPagePath + "{ref}/_api/reads/events",
+	"GET " + ArtifactPagePath + "{ref}/_api/session/events",
 	"GET " + ArtifactPagePath + "{ref}/_api/live",
 	"GET " + artifactBlobPath + "{id}", "GET " + BrowserExtensionPath, "GET " + BrowserStatusPath,
 }

@@ -8,16 +8,48 @@
 (function (C) {
   "use strict";
   var frame = document.getElementById("page"), ui = document.getElementById("ui");
-  frame.src = C.src + location.hash;
   var MSG = "artifact-shell";
+  var DEV_CAPS = ["camera", "microphone", "geolocation", "midi", "motion", "screenshare", "speech"];
+  var DEV_ALLOW = {
+    camera: ["camera"],
+    microphone: ["microphone"],
+    geolocation: ["geolocation"],
+    midi: ["midi"],
+    motion: ["accelerometer", "gyroscope", "magnetometer"],
+    screenshare: ["display-capture"],
+    speech: ["microphone"]
+  };
+  var DPERM = "magpie.artifact." + C.id + ".dev:";
+  var PGRANT = "magpie.artifact." + C.id + ".paste";
+  function devGrantOf(cap) { try { return localStorage.getItem(DPERM + cap) || "prompt"; } catch (e) { return "prompt"; } }
+  function setDevGrant(cap, g) { try { if (g === "prompt") localStorage.removeItem(DPERM + cap); else localStorage.setItem(DPERM + cap, g); } catch (e) {} }
+  function pGrantOf() { try { return localStorage.getItem(PGRANT) || "prompt"; } catch (e) { return "prompt"; } }
+  function setPGrant(g) { try { if (g === "prompt") localStorage.removeItem(PGRANT); else localStorage.setItem(PGRANT, g); } catch (e) {} }
+  function delegatedDevices() {
+    var out = [];
+    DEV_CAPS.forEach(function (c) { if (devGrantOf(c) === "granted") out.push(c); });
+    return out;
+  }
+  var activeDelegated = [];
+  function syncFrameAllow() {
+    var base = ["autoplay", "clipboard-write", "fullscreen"];
+    var seen = { autoplay: 1, "clipboard-write": 1, fullscreen: 1 };
+    activeDelegated = delegatedDevices();
+    activeDelegated.forEach(function (c) {
+      (DEV_ALLOW[c] || []).forEach(function (tok) { if (!seen[tok]) { seen[tok] = 1; base.push(tok); } });
+    });
+    frame.setAttribute("allow", base.join("; "));
+  }
+  syncFrameAllow();
+  frame.src = C.src + location.hash;
 
   // -- words ------------------------------------------------------------
   var WORDS = {
-    zh: { "Comment": "评论", "Comments": "评论", "Add comments": "添加评论", "Add a comment": "添加评论", "Reply": "回复", "Send to {agent}": "发给 {agent}", "Choose an agent": "选择 agent", "Open": "未解决", "Resolved": "已解决", "Resolve": "解决", "Reopen": "重新打开", "Delete": "删除", "Delete?": "确定删除？", "Close": "关闭", "Stop": "停止", "Try again": "重试", "{agent} is working…": "{agent} 正在处理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 没能完成：{error}", "It quit before answering.": "它还没回答就退出了。", "No comments yet": "还没有评论", "No resolved comments": "没有已解决的评论", "Comment on the page": "评论整个页面", "You": "你", "The whole page": "整个页面", "Couldn't post: {error}": "没能发出：{error}", "1 reply": "1 条回复", "{n} replies": "{n} 条回复", "magpie can't be reached": "连不上 magpie", "No agent can take it on this computer": "这台电脑上没有能处理它的 agent", "Save “{name}”?": "保存“{name}”？", "Save": "保存", "Cancel": "取消", "Reading aloud": "正在朗读", "Listening": "正在听", "Let “{name}” take dictation?": "允许“{name}”听写？", "It gets the words you say, never the sound.": "它只拿到你说的文字，拿不到声音。", "Allow": "允许", "Don't allow": "不允许", "Ask": "询问", "Permissions": "权限", "Dictation": "听写", "Let “{name}” use {server}?": "允许“{name}”使用 {server}？", "It can run {tools} as you.": "它能以你的身份运行 {tools}。", "Let “{name}” read the files in {folder}?": "允许“{name}”读取 {folder} 里的文件？", "Files": "文件", "Let “{name}” comment as you?": "允许“{name}”以你的身份评论？", "Install as app": "安装为应用", "Install “{name}”?": "安装“{name}”？", "It opens in its own window, always at its newest version.": "它在自己的窗口里打开，总是最新版本。", "Install": "安装", "In Safari, choose File › Add to Dock.": "在 Safari 里选择“文件 › 添加到程序坞”。", "Use the app button in the address bar.": "使用地址栏里的应用按钮。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "这个浏览器不能安装应用。请在 Chrome、Edge 或 Safari 里打开这个页面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由页面保存" },
-    "zh-TW": { "Comment": "留言", "Comments": "留言", "Add comments": "新增留言", "Add a comment": "新增留言", "Reply": "回覆", "Send to {agent}": "傳給 {agent}", "Choose an agent": "選擇 agent", "Open": "未解決", "Resolved": "已解決", "Resolve": "解決", "Reopen": "重新開啟", "Delete": "刪除", "Delete?": "確定刪除？", "Close": "關閉", "Stop": "停止", "Try again": "重試", "{agent} is working…": "{agent} 正在處理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 沒能完成：{error}", "It quit before answering.": "它還沒回答就結束了。", "No comments yet": "還沒有留言", "No resolved comments": "沒有已解決的留言", "Comment on the page": "留言給整個頁面", "You": "你", "The whole page": "整個頁面", "Couldn't post: {error}": "沒能送出：{error}", "1 reply": "1 則回覆", "{n} replies": "{n} 則回覆", "magpie can't be reached": "連不上 magpie", "No agent can take it on this computer": "這台電腦上沒有能處理它的 agent", "Save “{name}”?": "儲存「{name}」？", "Save": "儲存", "Cancel": "取消", "Reading aloud": "正在朗讀", "Listening": "正在聽", "Let “{name}” take dictation?": "允許「{name}」聽寫？", "It gets the words you say, never the sound.": "它只拿到你說的文字，拿不到聲音。", "Allow": "允許", "Don't allow": "不允許", "Ask": "詢問", "Permissions": "權限", "Dictation": "聽寫", "Let “{name}” use {server}?": "允許「{name}」使用 {server}？", "It can run {tools} as you.": "它能以你的身分執行 {tools}。", "Let “{name}” read the files in {folder}?": "允許「{name}」讀取 {folder} 裡的檔案？", "Files": "檔案", "Let “{name}” comment as you?": "允許「{name}」以你的身分留言？", "Install as app": "安裝為應用程式", "Install “{name}”?": "安裝「{name}」？", "It opens in its own window, always at its newest version.": "它在自己的視窗裡開啟，永遠是最新版本。", "Install": "安裝", "In Safari, choose File › Add to Dock.": "在 Safari 裡選擇「檔案 › 加入 Dock」。", "Use the app button in the address bar.": "使用網址列裡的應用程式按鈕。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "這個瀏覽器無法安裝應用程式。請在 Chrome、Edge 或 Safari 裡開啟這個頁面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由頁面儲存" },
-    ja: { "Comment": "コメント", "Comments": "コメント", "Add comments": "コメントを追加", "Add a comment": "コメントを追加", "Reply": "返信", "Send to {agent}": "{agent} に送る", "Choose an agent": "agent を選ぶ", "Open": "未解決", "Resolved": "解決済み", "Resolve": "解決", "Reopen": "再開", "Delete": "削除", "Delete?": "削除しますか？", "Close": "閉じる", "Stop": "停止", "Try again": "再試行", "{agent} is working…": "{agent} が作業中…", "Waiting for {agent}…": "{agent} を待っています…", "{agent} couldn't finish: {error}": "{agent} は完了できませんでした：{error}", "It quit before answering.": "回答する前に終了しました。", "No comments yet": "コメントはまだありません", "No resolved comments": "解決済みのコメントはありません", "Comment on the page": "ページ全体にコメント", "You": "あなた", "The whole page": "ページ全体", "Couldn't post: {error}": "投稿できませんでした：{error}", "1 reply": "返信 1 件", "{n} replies": "返信 {n} 件", "magpie can't be reached": "magpie に接続できません", "No agent can take it on this computer": "このコンピュータには対応できる agent がありません", "Save “{name}”?": "「{name}」を保存しますか？", "Save": "保存", "Cancel": "キャンセル", "Reading aloud": "読み上げ中", "Listening": "聞き取り中", "Let “{name}” take dictation?": "「{name}」に音声入力を許可しますか？", "It gets the words you say, never the sound.": "渡るのは話した言葉だけで、音声は渡りません。", "Allow": "許可", "Don't allow": "許可しない", "Ask": "毎回確認", "Permissions": "権限", "Dictation": "音声入力", "Let “{name}” use {server}?": "「{name}」に {server} の使用を許可しますか？", "It can run {tools} as you.": "あなたとして {tools} を実行できます。", "Let “{name}” read the files in {folder}?": "「{name}」に {folder} のファイルの読み取りを許可しますか？", "Files": "ファイル", "Let “{name}” comment as you?": "「{name}」にあなたとしてのコメントを許可しますか？", "Install as app": "アプリとしてインストール", "Install “{name}”?": "「{name}」をインストールしますか？", "It opens in its own window, always at its newest version.": "専用のウインドウで、常に最新のバージョンで開きます。", "Install": "インストール", "In Safari, choose File › Add to Dock.": "Safari で「ファイル › Dock に追加」を選んでください。", "Use the app button in the address bar.": "アドレスバーのアプリボタンを使ってください。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "このブラウザはアプリをインストールできません。Chrome、Edge または Safari でページを開いてください。", "OK": "OK", "Versions": "バージョン", "Version {n}": "バージョン {n}", "Latest": "最新", "Saved from the page": "ページから保存" },
-    de: { "Comment": "Kommentieren", "Comments": "Kommentare", "Add comments": "Kommentare hinzufügen", "Add a comment": "Kommentar hinzufügen", "Reply": "Antworten", "Send to {agent}": "An {agent} senden", "Choose an agent": "Agent wählen", "Open": "Offen", "Resolved": "Erledigt", "Resolve": "Erledigen", "Reopen": "Wieder öffnen", "Delete": "Löschen", "Delete?": "Löschen?", "Close": "Schließen", "Stop": "Stoppen", "Try again": "Erneut versuchen", "{agent} is working…": "{agent} arbeitet…", "Waiting for {agent}…": "Wartet auf {agent}…", "{agent} couldn't finish: {error}": "{agent} wurde nicht fertig: {error}", "It quit before answering.": "Beendet, bevor eine Antwort kam.", "No comments yet": "Noch keine Kommentare", "No resolved comments": "Keine erledigten Kommentare", "Comment on the page": "Die ganze Seite kommentieren", "You": "Du", "The whole page": "Die ganze Seite", "Couldn't post: {error}": "Nicht gesendet: {error}", "1 reply": "1 Antwort", "{n} replies": "{n} Antworten", "magpie can't be reached": "magpie ist nicht erreichbar", "No agent can take it on this computer": "Kein Agent auf diesem Computer kann es übernehmen", "Save “{name}”?": "„{name}“ sichern?", "Save": "Sichern", "Cancel": "Abbrechen", "Reading aloud": "Wird vorgelesen", "Listening": "Hört zu", "Let “{name}” take dictation?": "„{name}“ Diktieren erlauben?", "It gets the words you say, never the sound.": "Die Seite bekommt nur deine Wörter, nie den Ton.", "Allow": "Erlauben", "Don't allow": "Nicht erlauben", "Ask": "Fragen", "Permissions": "Berechtigungen", "Dictation": "Diktieren", "Let “{name}” use {server}?": "„{name}“ {server} verwenden lassen?", "It can run {tools} as you.": "Die Seite kann {tools} in deinem Namen ausführen.", "Let “{name}” read the files in {folder}?": "„{name}“ die Dateien in {folder} lesen lassen?", "Files": "Dateien", "Let “{name}” comment as you?": "„{name}“ in deinem Namen kommentieren lassen?", "Install as app": "Als App installieren", "Install “{name}”?": "„{name}“ installieren?", "It opens in its own window, always at its newest version.": "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Install": "Installieren", "In Safari, choose File › Add to Dock.": "Wähle in Safari „Ablage › Zum Dock hinzufügen“.", "Use the app button in the address bar.": "Nutze die App-Taste in der Adressleiste.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "Dieser Browser kann keine Apps installieren. Öffne die Seite in Chrome, Edge oder Safari.", "OK": "OK", "Versions": "Versionen", "Version {n}": "Version {n}", "Latest": "Aktuell", "Saved from the page": "Von der Seite gespeichert" },
-    ko: { "Comment": "댓글 달기", "Comments": "댓글", "Add comments": "댓글 추가", "Add a comment": "댓글 추가", "Reply": "답글", "Send to {agent}": "{agent}에 보내기", "Choose an agent": "에이전트 선택", "Open": "미해결", "Resolved": "해결됨", "Resolve": "해결", "Reopen": "다시 열기", "Delete": "삭제", "Delete?": "삭제할까요?", "Close": "닫기", "Stop": "중지", "Try again": "다시 시도", "{agent} is working…": "{agent} 작업 중…", "Waiting for {agent}…": "{agent} 기다리는 중…", "{agent} couldn't finish: {error}": "{agent} 작업을 끝내지 못했어요: {error}", "It quit before answering.": "답변하기 전에 종료됐어요.", "No comments yet": "아직 댓글이 없어요", "No resolved comments": "해결된 댓글이 없어요", "Comment on the page": "페이지 전체에 댓글 달기", "You": "나", "The whole page": "페이지 전체", "Couldn't post: {error}": "올리지 못했어요: {error}", "1 reply": "답글 1개", "{n} replies": "답글 {n}개", "magpie can't be reached": "magpie에 연결할 수 없어요", "No agent can take it on this computer": "이 컴퓨터에는 이 일을 맡을 에이전트가 없어요", "Save “{name}”?": "“{name}” 파일을 저장할까요?", "Save": "저장", "Cancel": "취소", "Reading aloud": "소리 내어 읽는 중", "Listening": "듣는 중", "Let “{name}” take dictation?": "“{name}”에 받아쓰기를 허용할까요?", "It gets the words you say, never the sound.": "말한 내용만 전달되고 소리는 전달되지 않아요.", "Allow": "허용", "Don't allow": "허용 안 함", "Ask": "매번 묻기", "Permissions": "권한", "Dictation": "받아쓰기", "Let “{name}” use {server}?": "“{name}”에 {server} 사용을 허용할까요?", "It can run {tools} as you.": "내 권한으로 {tools} 툴을 실행할 수 있어요.", "Let “{name}” read the files in {folder}?": "“{name}”에 {folder} 폴더의 파일 읽기를 허용할까요?", "Files": "파일", "Let “{name}” comment as you?": "“{name}”에 내 이름으로 댓글 달기를 허용할까요?", "Install as app": "앱으로 설치", "Install “{name}”?": "“{name}” 앱을 설치할까요?", "It opens in its own window, always at its newest version.": "전용 창에서 항상 최신 버전으로 열려요.", "Install": "설치", "In Safari, choose File › Add to Dock.": "Safari에서 파일 › Dock에 추가를 선택해 주세요.", "Use the app button in the address bar.": "주소창의 앱 버튼을 사용해 주세요.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "이 브라우저에서는 앱을 설치할 수 없어요. Chrome, Edge 또는 Safari에서 페이지를 열어 주세요.", "OK": "확인", "Versions": "버전", "Version {n}": "버전 {n}", "Latest": "최신", "Saved from the page": "페이지에서 저장함" }
+    zh: { "Comment": "评论", "Comments": "评论", "Add comments": "添加评论", "Add a comment": "添加评论", "Reply": "回复", "Send to {agent}": "发给 {agent}", "Choose an agent": "选择 agent", "Open": "未解决", "Resolved": "已解决", "Resolve": "解决", "Reopen": "重新打开", "Delete": "删除", "Delete?": "确定删除？", "Edit": "编辑", "Edited": "已编辑", "Attach image": "添加图片", "Remove image": "移除图片", "Mute": "静音", "Unmute": "取消静音", "Allow once": "仅此次允许", "Close": "关闭", "Stop": "停止", "Try again": "重试", "{agent} is working…": "{agent} 正在处理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 没能完成：{error}", "It quit before answering.": "它还没回答就退出了。", "No comments yet": "还没有评论", "No resolved comments": "没有已解决的评论", "Comment on the page": "评论整个页面", "You": "你", "The whole page": "整个页面", "Couldn't post: {error}": "没能发出：{error}", "1 reply": "1 条回复", "{n} replies": "{n} 条回复", "magpie can't be reached": "连不上 magpie", "No agent can take it on this computer": "这台电脑上没有能处理它的 agent", "Save “{name}”?": "保存“{name}”？", "Save": "保存", "Cancel": "取消", "Reading aloud": "正在朗读", "Listening": "正在听", "Let “{name}” take dictation?": "允许“{name}”听写？", "It gets the words you say, never the sound.": "它只拿到你说的文字，拿不到声音。", "Allow": "允许", "Don't allow": "不允许", "Ask": "询问", "Permissions": "权限", "Dictation": "听写", "Let “{name}” use {server}?": "允许“{name}”使用 {server}？", "It can run {tools} as you.": "它能以你的身份运行 {tools}。", "Let “{name}” read the files in {folder}?": "允许“{name}”读取 {folder} 里的文件？", "Files": "文件", "Let “{name}” comment as you?": "允许“{name}”以你的身份评论？", "Clipboard": "剪贴板", "Let “{name}” read your clipboard?": "允许“{name}”读取你的剪贴板？", "Camera": "摄像头", "Microphone": "麦克风", "Location": "位置信息", "MIDI": "MIDI 设备", "Motion sensors": "动作传感器", "Screen share": "屏幕共享", "Speech recognition": "语音识别", "Let “{name}” use {device}?": "允许“{name}”使用{device}？", "Network": "网络访问", "Share": "分享", "Link copied": "已复制链接", "People": "在线成员", "Install as app": "安装为应用", "Install “{name}”?": "安装“{name}”？", "It opens in its own window, always at its newest version.": "它在自己的窗口里打开，总是最新版本。", "Install": "安装", "In Safari, choose File › Add to Dock.": "在 Safari 里选择“文件 › 添加到程序坞”。", "Use the app button in the address bar.": "使用地址栏里的应用按钮。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "这个浏览器不能安装应用。请在 Chrome、Edge 或 Safari 里打开这个页面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由页面保存" },
+    "zh-TW": { "Comment": "留言", "Comments": "留言", "Add comments": "新增留言", "Add a comment": "新增留言", "Reply": "回覆", "Send to {agent}": "傳給 {agent}", "Choose an agent": "選擇 agent", "Open": "未解決", "Resolved": "已解決", "Resolve": "解決", "Reopen": "重新開啟", "Delete": "刪除", "Delete?": "確定刪除？", "Edit": "編輯", "Edited": "已編輯", "Attach image": "附加圖片", "Remove image": "移除圖片", "Mute": "靜音", "Unmute": "取消靜音", "Allow once": "僅此次允許", "Close": "關閉", "Stop": "停止", "Try again": "重試", "{agent} is working…": "{agent} 正在處理…", "Waiting for {agent}…": "等待 {agent}…", "{agent} couldn't finish: {error}": "{agent} 沒能完成：{error}", "It quit before answering.": "它還沒回答就結束了。", "No comments yet": "還沒有留言", "No resolved comments": "沒有已解決的留言", "Comment on the page": "留言給整個頁面", "You": "你", "The whole page": "整個頁面", "Couldn't post: {error}": "沒能送出：{error}", "1 reply": "1 則回覆", "{n} replies": "{n} 則回覆", "magpie can't be reached": "連不上 magpie", "No agent can take it on this computer": "這台電腦上沒有能處理它的 agent", "Save “{name}”?": "儲存「{name}」？", "Save": "儲存", "Cancel": "取消", "Reading aloud": "正在朗讀", "Listening": "正在聽", "Let “{name}” take dictation?": "允許「{name}」聽寫？", "It gets the words you say, never the sound.": "它只拿到你說的文字，拿不到聲音。", "Allow": "允許", "Don't allow": "不允許", "Ask": "詢問", "Permissions": "權限", "Dictation": "聽寫", "Let “{name}” use {server}?": "允許「{name}」使用 {server}？", "It can run {tools} as you.": "它能以你的身分執行 {tools}。", "Let “{name}” read the files in {folder}?": "允許「{name}」讀取 {folder} 裡的檔案？", "Files": "檔案", "Let “{name}” comment as you?": "允許「{name}」以你的身分留言？", "Clipboard": "剪貼簿", "Let “{name}” read your clipboard?": "允許「{name}」讀取你的剪貼簿？", "Camera": "相機", "Microphone": "麥克風", "Location": "位置資訊", "MIDI": "MIDI 裝置", "Motion sensors": "動作感測器", "Screen share": "螢幕分享", "Speech recognition": "語音辨識", "Let “{name}” use {device}?": "允許「{name}」使用{device}？", "Network": "網路存取", "Share": "分享", "Link copied": "已複製連結", "People": "線上成員", "Install as app": "安裝為應用程式", "Install “{name}”?": "安裝「{name}」？", "It opens in its own window, always at its newest version.": "它在自己的視窗裡開啟，永遠是最新版本。", "Install": "安裝", "In Safari, choose File › Add to Dock.": "在 Safari 裡選擇「檔案 › 加入 Dock」。", "Use the app button in the address bar.": "使用網址列裡的應用程式按鈕。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "這個瀏覽器無法安裝應用程式。請在 Chrome、Edge 或 Safari 裡開啟這個頁面。", "OK": "好", "Versions": "版本", "Version {n}": "版本 {n}", "Latest": "最新", "Saved from the page": "由頁面儲存" },
+    ja: { "Comment": "コメント", "Comments": "コメント", "Add comments": "コメントを追加", "Add a comment": "コメントを追加", "Reply": "返信", "Send to {agent}": "{agent} に送る", "Choose an agent": "agent を選ぶ", "Open": "未解決", "Resolved": "解決済み", "Resolve": "解決", "Reopen": "再開", "Delete": "削除", "Delete?": "削除しますか？", "Edit": "編集", "Edited": "編集済み", "Attach image": "画像を添付", "Remove image": "画像を削除", "Mute": "ミュート", "Unmute": "ミュート解除", "Allow once": "今回のみ許可", "Close": "閉じる", "Stop": "停止", "Try again": "再試行", "{agent} is working…": "{agent} が作業中…", "Waiting for {agent}…": "{agent} を待っています…", "{agent} couldn't finish: {error}": "{agent} は完了できませんでした：{error}", "It quit before answering.": "回答する前に終了しました。", "No comments yet": "コメントはまだありません", "No resolved comments": "解決済みのコメントはありません", "Comment on the page": "ページ全体にコメント", "You": "あなた", "The whole page": "ページ全体", "Couldn't post: {error}": "投稿できませんでした：{error}", "1 reply": "返信 1 件", "{n} replies": "返信 {n} 件", "magpie can't be reached": "magpie に接続できません", "No agent can take it on this computer": "このコンピュータには対応できる agent がありません", "Save “{name}”?": "「{name}」を保存しますか？", "Save": "保存", "Cancel": "キャンセル", "Reading aloud": "読み上げ中", "Listening": "聞き取り中", "Let “{name}” take dictation?": "「{name}」に音声入力を許可しますか？", "It gets the words you say, never the sound.": "渡るのは話した言葉だけで、音声は渡りません。", "Allow": "許可", "Don't allow": "許可しない", "Ask": "毎回確認", "Permissions": "権限", "Dictation": "音声入力", "Let “{name}” use {server}?": "「{name}」に {server} の使用を許可しますか？", "It can run {tools} as you.": "あなたとして {tools} を実行できます。", "Let “{name}” read the files in {folder}?": "「{name}」に {folder} のファイルの読み取りを許可しますか？", "Files": "ファイル", "Let “{name}” comment as you?": "「{name}」にあなたとしてのコメントを許可しますか？", "Clipboard": "クリップボード", "Let “{name}” read your clipboard?": "「{name}」にクリップボードの読み取りを許可しますか？", "Camera": "カメラ", "Microphone": "マイク", "Location": "位置情報", "MIDI": "MIDI デバイス", "Motion sensors": "モーションセンサー", "Screen share": "画面共有", "Speech recognition": "音声認識", "Let “{name}” use {device}?": "「{name}」に{device}の使用を許可しますか？", "Network": "ネットワーク", "Share": "共有", "Link copied": "リンクをコピーしました", "People": "参加者", "Install as app": "アプリとしてインストール", "Install “{name}”?": "「{name}」をインストールしますか？", "It opens in its own window, always at its newest version.": "専用のウインドウで、常に最新のバージョンで開きます。", "Install": "インストール", "In Safari, choose File › Add to Dock.": "Safari で「ファイル › Dock に追加」を選んでください。", "Use the app button in the address bar.": "アドレスバーのアプリボタンを使ってください。", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "このブラウザはアプリをインストールできません。Chrome、Edge または Safari でページを開いてください。", "OK": "OK", "Versions": "バージョン", "Version {n}": "バージョン {n}", "Latest": "最新", "Saved from the page": "ページから保存" },
+    de: { "Comment": "Kommentieren", "Comments": "Kommentare", "Add comments": "Kommentare hinzufügen", "Add a comment": "Kommentar hinzufügen", "Reply": "Antworten", "Send to {agent}": "An {agent} senden", "Choose an agent": "Agent wählen", "Open": "Offen", "Resolved": "Erledigt", "Resolve": "Erledigen", "Reopen": "Wieder öffnen", "Delete": "Löschen", "Delete?": "Löschen?", "Edit": "Bearbeiten", "Edited": "Bearbeitet", "Attach image": "Bild anhängen", "Remove image": "Bild entfernen", "Mute": "Stummschalten", "Unmute": "Ton einschalten", "Allow once": "Einmal erlauben", "Close": "Schließen", "Stop": "Stoppen", "Try again": "Erneut versuchen", "{agent} is working…": "{agent} arbeitet…", "Waiting for {agent}…": "Wartet auf {agent}…", "{agent} couldn't finish: {error}": "{agent} wurde nicht fertig: {error}", "It quit before answering.": "Beendet, bevor eine Antwort kam.", "No comments yet": "Noch keine Kommentare", "No resolved comments": "Keine erledigten Kommentare", "Comment on the page": "Die ganze Seite kommentieren", "You": "Du", "The whole page": "Die ganze Seite", "Couldn't post: {error}": "Nicht gesendet: {error}", "1 reply": "1 Antwort", "{n} replies": "{n} Antworten", "magpie can't be reached": "magpie ist nicht erreichbar", "No agent can take it on this computer": "Kein Agent auf diesem Computer kann es übernehmen", "Save “{name}”?": "„{name}“ sichern?", "Save": "Sichern", "Cancel": "Abbrechen", "Reading aloud": "Wird vorgelesen", "Listening": "Hört zu", "Let “{name}” take dictation?": "„{name}“ Diktieren erlauben?", "It gets the words you say, never the sound.": "Die Seite bekommt nur deine Wörter, nie den Ton.", "Allow": "Erlauben", "Don't allow": "Nicht erlauben", "Ask": "Fragen", "Permissions": "Berechtigungen", "Dictation": "Diktieren", "Let “{name}” use {server}?": "„{name}“ {server} verwenden lassen?", "It can run {tools} as you.": "Die Seite kann {tools} in deinem Namen ausführen.", "Let “{name}” read the files in {folder}?": "„{name}“ die Dateien in {folder} lesen lassen?", "Files": "Dateien", "Let “{name}” comment as you?": "„{name}“ in deinem Namen kommentieren lassen?", "Clipboard": "Zwischenablage", "Let “{name}” read your clipboard?": "„{name}“ deine Zwischenablage lesen lassen?", "Camera": "Kamera", "Microphone": "Mikrofon", "Location": "Standort", "MIDI": "MIDI-Geräte", "Motion sensors": "Bewegungssensoren", "Screen share": "Bildschirmfreigabe", "Speech recognition": "Spracherkennung", "Let “{name}” use {device}?": "„{name}“ Zugriff auf {device} erlauben?", "Network": "Netzwerk", "Share": "Teilen", "Link copied": "Link kopiert", "People": "Personen", "Install as app": "Als App installieren", "Install “{name}”?": "„{name}“ installieren?", "It opens in its own window, always at its newest version.": "Sie öffnet sich in einem eigenen Fenster, immer in der neuesten Version.", "Install": "Installieren", "In Safari, choose File › Add to Dock.": "Wähle in Safari „Ablage › Zum Dock hinzufügen“.", "Use the app button in the address bar.": "Nutze die App-Taste in der Adressleiste.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "Dieser Browser kann keine Apps installieren. Öffne die Seite in Chrome, Edge oder Safari.", "OK": "OK", "Versions": "Versionen", "Version {n}": "Version {n}", "Latest": "Aktuell", "Saved from the page": "Von der Seite gespeichert" },
+    ko: { "Comment": "댓글 달기", "Comments": "댓글", "Add comments": "댓글 추가", "Add a comment": "댓글 추가", "Reply": "답글", "Send to {agent}": "{agent}에 보내기", "Choose an agent": "에이전트 선택", "Open": "미해결", "Resolved": "해결됨", "Resolve": "해결", "Reopen": "다시 열기", "Delete": "삭제", "Delete?": "삭제할까요?", "Edit": "편집", "Edited": "편집됨", "Attach image": "이미지 첨부", "Remove image": "이미지 제거", "Mute": "음소거", "Unmute": "음소거 해제", "Allow once": "이번만 허용", "Close": "닫기", "Stop": "중지", "Try again": "다시 시도", "{agent} is working…": "{agent} 작업 중…", "Waiting for {agent}…": "{agent} 기다리는 중…", "{agent} couldn't finish: {error}": "{agent} 작업을 끝내지 못했어요: {error}", "It quit before answering.": "답변하기 전에 종료됐어요.", "No comments yet": "아직 댓글이 없어요", "No resolved comments": "해결된 댓글이 없어요", "Comment on the page": "페이지 전체에 댓글 달기", "You": "나", "The whole page": "페이지 전체", "Couldn't post: {error}": "올리지 못했어요: {error}", "1 reply": "답글 1개", "{n} replies": "답글 {n}개", "magpie can't be reached": "magpie에 연결할 수 없어요", "No agent can take it on this computer": "이 컴퓨터에는 이 일을 맡을 에이전트가 없어요", "Save “{name}”?": "“{name}” 파일을 저장할까요?", "Save": "저장", "Cancel": "취소", "Reading aloud": "소리 내어 읽는 중", "Listening": "듣는 중", "Let “{name}” take dictation?": "“{name}”에 받아쓰기를 허용할까요?", "It gets the words you say, never the sound.": "말한 내용만 전달되고 소리는 전달되지 않아요.", "Allow": "허용", "Don't allow": "허용 안 함", "Ask": "매번 묻기", "Permissions": "권한", "Dictation": "받아쓰기", "Let “{name}” use {server}?": "“{name}”에 {server} 사용을 허용할까요?", "It can run {tools} as you.": "내 권한으로 {tools} 툴을 실행할 수 있어요.", "Let “{name}” read the files in {folder}?": "“{name}”에 {folder} 폴더의 파일 읽기를 허용할까요?", "Files": "파일", "Let “{name}” comment as you?": "“{name}”에 내 이름으로 댓글 달기를 허용할까요?", "Clipboard": "클립보드", "Let “{name}” read your clipboard?": "“{name}”에 클립보드 읽기를 허용할까요?", "Camera": "카메라", "Microphone": "마이크", "Location": "위치 정보", "MIDI": "MIDI 장치", "Motion sensors": "동작 센서", "Screen share": "화면 공유", "Speech recognition": "음성 인식", "Let “{name}” use {device}?": "“{name}”에 {device} 사용을 허용할까요?", "Network": "네트워크", "Share": "공유", "Link copied": "링크 복사됨", "People": "참여자", "Install as app": "앱으로 설치", "Install “{name}”?": "“{name}” 앱을 설치할까요?", "It opens in its own window, always at its newest version.": "전용 창에서 항상 최신 버전으로 열려요.", "Install": "설치", "In Safari, choose File › Add to Dock.": "Safari에서 파일 › Dock에 추가를 선택해 주세요.", "Use the app button in the address bar.": "주소창의 앱 버튼을 사용해 주세요.", "This browser can't install apps. Open the page in Chrome, Edge or Safari.": "이 브라우저에서는 앱을 설치할 수 없어요. Chrome, Edge 또는 Safari에서 페이지를 열어 주세요.", "OK": "확인", "Versions": "버전", "Version {n}": "버전 {n}", "Latest": "최신", "Saved from the page": "페이지에서 저장함" }
   };
   var TAGS = { en: "en", zh: "zh-CN", "zh-TW": "zh-TW", ja: "ja-JP", de: "de-DE", ko: "ko-KR" };
   function sysLang(s) {
@@ -56,6 +88,10 @@
     reopen: '<path d="M5 12a7 7 0 1 0 2.1-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M6.5 3.5v4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="m7 7 10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    edit: '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1.5" fill="currentColor"/><path d="m4.5 17 5-5 4 4 2.5-2.5 3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    soundOn: '<path d="M4.5 9.5h3.5l4.5-3.8v12.6L8 14.5H4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    soundOff: '<path d="M4.5 9.5h3.5l4.5-3.8v12.6L8 14.5H4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m16 9.5 4.5 5M20.5 9.5 16 14.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     chevron: '<path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     install: '<rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v7.5M8.75 12.25 12 15.5l3.25-3.25" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'
   };
@@ -107,6 +143,11 @@
   var base = C.base || (C.api || "").replace(/[^/]+\/_api$/, "");
   var mode = false, tab = "open", drawer = null, pop = null, hoverBox = null, verBtn = null, verMenu = null, verKey = "";
   var placed = {}, pins = {}, pageFollows = false, pageThere = false;
+  // caWant: the page's registration; caOK: the version it is of declares
+  // customAnchors (magpie's word, with the list); caReg: both
+  var caReg = null, caWant = null, caOK = false, caPlaced = {}, hotGen = 0, hotPending = null, hotWait = null;
+  var roomSends = {}, roomSendStates = {};
+  if (C.theme === "light" || C.theme === "dark") document.documentElement.dataset.theme = C.theme;
   function byId(id) {
     for (var i = 0; i < threads.length; i++) if (threads[i].id === id) return threads[i];
     return null;
@@ -115,7 +156,7 @@
   // is waited for, not called missing
   var loading = null;
   function load() {
-    var p = api("list").then(function (j) {
+    var p = api("list", { version: C.pinned ? C.version : 0 }).then(function (j) {
       threads = j.threads || [];
       versions = Array.isArray(j.versions) ? j.versions : [];
       var top = Math.max(latest, j.version || 0, versions.length ? versions[0].n || 0 : 0);
@@ -125,7 +166,9 @@
       }
       agent = j.agent || { can: "no_session" };
       me = j.me || "";
+      caOK = !!j.customAnchors;
       render();
+      caSettle();
     }, function () {}).then(function () { if (loading === p) loading = null; });
     loading = p;
     return p;
@@ -178,13 +221,60 @@
       case "hello":
         pageThere = true;
         pageFollows = !!d.follows;
-        toPage({ type: "hi", grants: grantsOf() });
+        pageDeclaredDevs = Array.isArray(d.devices) ? d.devices : [];
+        toPage({ type: "hi", grants: grantsOf(), delegated: activeDelegated.slice(), theme: C.theme || "system" });
+        drawHWPill();
+        if (hotPending) {
+          var hp = hotPending;
+          hotPending = null;
+          toPage({ type: "hot-restore", gen: hp.gen, from: hp.from, data: hp.data, scroll: hp.scroll, focus: hp.focus });
+        }
         toPage({ type: "mode", on: mode });
         sendPins();
+        if (uiHello) sendUIState();
+        break;
+      case "hot-snapshotted":
+        if (hotWait && hotWait.gen === d.gen) hotWait.done(d);
+        break;
+      case "hot-restart":
+        hotReload(latest, d.required === "hard-reload");
         break;
       case "placed":
         placed = d.map || {};
         drawPins();
+        break;
+      case "ca-reg":
+        caWant = d.on ? d : null;
+        caSettle();
+        if (caWant && !caOK && !loading) load();
+        break;
+      case "ca-placed":
+        caPlaced = d.map || {};
+        drawPins();
+        break;
+      case "ca-compose":
+        var openedCA = openComposer({ anchor: d.anchor, label: d.label, detail: d.detail, at: d.at });
+        if (d.req) toPage({ type: "composed", req: d.req, opened: openedCA });
+        break;
+      case "ca-open": {
+        var fRect = frame.getBoundingClientRect();
+        openCard(d.id, d.at ? { x: fRect.left + d.at.x, y: fRect.top + d.at.y } : null, null, true);
+        break;
+      }
+      case "ca-enter":
+        setMode(true);
+        break;
+      case "ca-exit":
+        setMode(false);
+        break;
+      case "ca-claude-open":
+        openCard(d.id, null, null, true);
+        break;
+      case "ca-claude-stop":
+        api("stop", { thread: d.id, page: true, version: C.pinned ? C.version : 0 }).then(load, function () {});
+        break;
+      case "ca-ui-set":
+        caHandleUISet(d);
         break;
       case "hover":
         drawHover(d.rect);
@@ -199,11 +289,21 @@
         // in the composer, and sends it or not
         sendFromPage(d);
         break;
+      case "room-can-send":
+        (loading || Promise.resolve()).then(function () {
+          toPage({ type: "room-can-sent", req: d.req, can: agent.can === "available" ? "available" : "no_session" });
+        });
+        break;
+      case "room-send":
+        roomSendFromPage(d);
+        break;
       case "escape":
         if (saving) saving.done(false);
         else if (fAsk) fAsk.done("dismissed");
         else if (cAsk) cAsk.done("dismissed");
         else if (dAsk) dAsk.done("dismissed");
+        else if (pAsk) pAsk.done("dismissed");
+        else if (devAsk) devAsk.done("dismissed");
         else if (mAsk) mAsk.done("dismissed");
         else if (perms) perms.done();
         else if (pop) closePop();
@@ -220,6 +320,14 @@
         break;
       case "tts-state":
         drawReading(d.state);
+        if (d.state === "starting" || d.state === "speaking") { soundOn = true; syncSoundBtn(); }
+        break;
+      case "tts-sound-button":
+        setSoundBtn(d);
+        break;
+      case "tts-mute":
+        soundOn = false;
+        syncSoundBtn();
         break;
       case "dict-start":
         startDict(d);
@@ -262,11 +370,39 @@
           toPage({ type: "grants", req: d.req, grants: grantsOf() });
         });
         break;
+      case "paste-ask":
+        (pGrantOf() === "prompt" ? askPaste() : Promise.resolve()).then(function () {
+          toPage({ type: "grants", req: d.req, grants: grantsOf() });
+        });
+        break;
+      case "paste-read":
+        pasteOp(d);
+        break;
+      case "dev-ask":
+        devAskFor(Array.isArray(d.devices) ? d.devices : []).then(function (newlyGranted) {
+          toPage({ type: "grants", req: d.req, grants: grantsOf(), delegated: activeDelegated.slice() });
+          if (newlyGranted) {
+            syncFrameAllow();
+            drawHWPill();
+            setTimeout(function () { hotReload(shown, false, shown); }, 40);
+          }
+        });
+        break;
+      case "ui-hello":
+        uiHello = true;
+        sendUIState();
+        break;
+      case "ui-action":
+        handleUIAction(d);
+        break;
     }
   });
   frame.addEventListener("load", function () {
     pageThere = false;
     drawReading("idle");
+    if (soundBtn) { soundBtn.remove(); soundBtn = null; }
+    caReg = caWant = null;
+    caPlaced = {};
     // the page that asked is gone: so is its dictation
     if (dict) endDict(dict, "hidden");
     // and its MCP calls, and the question it asked
@@ -274,10 +410,111 @@
     if (mAsk) mAsk.done("dismissed");
     if (fAsk) fAsk.done("dismissed");
     if (cAsk) cAsk.done("dismissed");
+    if (pAsk) pAsk.done("dismissed");
+    if (devAsk) devAsk.done("dismissed");
     if (perms) perms.done();
     placed = {};
     drawPins();
   });
+
+  // -- hot reload handoff -----------------------------------------------
+  function hotReload(newVer, hard, prevVer) {
+    var src = C.src + location.hash;
+    if (hard || !pageThere) {
+      hotPending = null;
+      frame.src = src;
+      return;
+    }
+    if (!prevVer) prevVer = shown;
+    var gen = ++hotGen;
+    var finished = false;
+    var go = function (snap) {
+      if (finished) return;
+      finished = true;
+      if (hotWait && hotWait.gen === gen) hotWait = null;
+      if (snap) {
+        hotPending = {
+          gen: gen,
+          from: { ver: String(prevVer), handoff: snap.handoff || "empty" },
+          data: snap.data || {},
+          scroll: snap.scroll || null,
+          focus: snap.focus || null
+        };
+      }
+      frame.src = src;
+    };
+    var timer = setTimeout(function () { go({ handoff: "snapshot_timeout", data: {} }); }, 900);
+    hotWait = { gen: gen, done: function (d) { clearTimeout(timer); go(d); } };
+    toPage({ type: "hot-snapshot", gen: gen, fromVer: String(prevVer), toVer: String(newVer), timeoutMs: 800 });
+  }
+
+  // -- customAnchors / comments.ui bridge -------------------------------
+  // the threads' ids, anchors and counts go only to a page whose version
+  // declares customAnchors: any page can post what the runtime does
+  function caSettle() {
+    var reg = caOK ? caWant : null;
+    if (reg === caReg) return;
+    caReg = reg;
+    if (!reg) { caPlaced = {}; drawPins(); return; }
+    caSendThreads();
+    caSendUI();
+  }
+  function caSendThreads() {
+    if (!caReg) return;
+    var list = threads.map(function (th) {
+      var anc = th.anchor ? (th.anchor.name || th.anchor.path || "") : "";
+      return { id: th.id, anchor: anc, resolved: !!th.resolved, active: !!(pop && pop.thread === th.id) };
+    });
+    toPage({ type: "ca-threads", threads: list });
+    if (caReg.claude) {
+      threads.forEach(function (th) {
+        if (!th.run) return;
+        toPage({ type: "ca-claude", info: { id: th.id, state: th.run.state === "waiting" ? "queued" : th.run.state, canOpen: true, canStop: th.run.state === "working" || th.run.state === "waiting" } });
+      });
+    }
+  }
+  function buildUIState() {
+    var cm = {};
+    threads.forEach(function (th) {
+      var anc = th.anchor ? (th.anchor.name || th.anchor.path || "") : "";
+      var open = !!(pop && pop.thread === th.id);
+      cm[th.id] = {
+        anchor: anc, resolved: !!th.resolved,
+        display: open ? { type: "card", expanded: true } : { type: "pin" },
+        hovered: false, messageCount: th.comments ? th.comments.length : 1,
+        claude: th.run && (th.run.state === "working" || th.run.state === "waiting") ? { state: th.run.state === "waiting" ? "queued" : "working" } : undefined
+      };
+    });
+    var comp = pop && pop.composer ? { anchor: pop.anchorName || "", sendToClaude: agent.can === "available" } : null;
+    return { comments: cm, composer: comp };
+  }
+  function caSendUI() {
+    if (!caReg || !caReg.ui) return;
+    toPage({ type: "ca-ui", state: buildUIState() });
+  }
+  function caHandleUISet(d) {
+    var p = d.patch || {}, landed = false;
+    if (p.comments && typeof p.comments === "object") {
+      Object.keys(p.comments).forEach(function (id) {
+        var disp = p.comments[id] && p.comments[id].display;
+        if (disp && disp.type === "card") openCard(id, null, null, true);
+        else if ((disp === null || (disp && disp.type === "pin")) && pop && pop.thread === id) closePop();
+      });
+    }
+    if (p.composer === null) {
+      if (pop && pop.composer) closePop();
+    } else if (p.composer && typeof p.composer === "object") {
+      openComposer({ anchor: p.composer.anchor, at: p.composer.at, label: p.composer.label, detail: p.composer.detail });
+    }
+    if (p.focus && typeof p.focus === "object") {
+      if (pop && pop.thread === p.focus.id) {
+        var ta = pop.node.querySelector("textarea");
+        if (p.focus.on === "reply" && ta) { ta.focus(); landed = true; }
+        else { pop.node.focus(); landed = true; }
+      }
+    }
+    toPage({ type: "ca-ui-done", req: d.req, state: buildUIState(), landed: landed });
+  }
 
   // ask the page's onSendToClaude listeners first (up to 130s)
   function askPage(req) {
@@ -317,10 +554,11 @@
   function drawPins() {
     var f = frame.getBoundingClientRect(), n = 0, seen = {};
     threads.forEach(function (th) {
-      if (!th.anchor || !th.anchor.path) return;
+      if (!th.anchor || (!th.anchor.path && !th.anchor.name)) return;
       n++;
-      var at = placed[th.id];
+      var at = (caReg && caPlaced[th.id]) || placed[th.id];
       if (!at || (th.resolved && !(drawer && tab === "resolved"))) return;
+      if (caReg && !mode && !caReg.pinsOutsideMode && !(pop && pop.thread === th.id)) return;
       seen[th.id] = true;
       var p = pins[th.id];
       if (!p) {
@@ -357,6 +595,8 @@
     p.node.classList.remove("in");
     setTimeout(function () { p.node.remove(); }, 120);
     if (p.onClose) p.onClose();
+    if (caReg && p.composer) toPage({ type: "ca-composing", on: false });
+    if (caReg && caReg.ui) caSendUI();
     drawPins();
   }
   // place node near point (x, y) in the window, inside it
@@ -403,7 +643,57 @@
       more.addEventListener("click", function () { if (menu) closeMenu(true); else openMenu(); });
     }
     var row = el("div", "row", [err, sendBox, go]);
-    var box = el("div", "compose", [ta, row]);
+    var attached = [], imgsWrap = null, imgInput = null;
+    if (opts.images) {
+      imgsWrap = el("div", "cimgs");
+      imgInput = el("input");
+      imgInput.type = "file";
+      imgInput.accept = "image/jpeg,image/png,image/webp,image/gif";
+      imgInput.multiple = true;
+      imgInput.style.display = "none";
+      var imgBtn = icon("image", t("Attach image"));
+      imgBtn.addEventListener("click", function () { imgInput.click(); });
+      row.insertBefore(imgBtn, err);
+      row.appendChild(imgInput);
+      var drawImgs = function () {
+        imgsWrap.textContent = "";
+        imgsWrap.style.display = attached.length ? "" : "none";
+        attached.forEach(function (id, idx) {
+          var im = el("img");
+          im.src = C.api + "/comment-image/" + encodeURIComponent(id) + "?t=" + encodeURIComponent(C.token);
+          var rm = el("button", "", ["×"]);
+          rm.type = "button";
+          rm.setAttribute("aria-label", t("Remove image"));
+          rm.addEventListener("click", function () { attached.splice(idx, 1); drawImgs(); });
+          imgsWrap.appendChild(el("div", "cimg", [im, rm]));
+        });
+      };
+      var uploadImg = function (file) {
+        if (!file || attached.length >= 4) return;
+        if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) return;
+        fetch(C.api + "/comment-image", { method: "POST", body: file, headers: { "Content-Type": file.type, "X-Magpie-Token": C.token }, cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j && j.id && attached.length < 4) { attached.push(j.id); drawImgs(); }
+            else if (j && j.error) err.textContent = j.error.message || j.error.code;
+          }, function () {});
+      };
+      imgInput.addEventListener("change", function () {
+        Array.prototype.slice.call(imgInput.files || []).forEach(uploadImg);
+        imgInput.value = "";
+      });
+      ta.addEventListener("paste", function (e) {
+        var items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].kind === "file" && /^image\/(jpeg|png|webp|gif)$/.test(items[i].type)) {
+            uploadImg(items[i].getAsFile());
+          }
+        }
+      });
+      drawImgs();
+    }
+    var box = el("div", "compose", [ta, imgsWrap, row]);
     function pick(id) {
       to = id;
       send.textContent = t("Send to {agent}", { agent: agentName(id) });
@@ -483,9 +773,10 @@
       sync();
       err.textContent = "";
       closeMenu();
-      opts.submit(text, toAgent && to).then(function () {
+      opts.submit(text, toAgent && to, attached.slice()).then(function () {
         busy = false;
         ta.value = "";
+        if (attached.length) { attached.length = 0; if (imgsWrap) { imgsWrap.textContent = ""; imgsWrap.style.display = "none"; } }
         sync();
       }, function (e) {
         busy = false;
@@ -533,15 +824,17 @@
     node.appendChild(el("div", "head", [el("div", "where", [o.label || t("The whole page")]), close]));
     if (o.quote) node.appendChild(el("div", "quote", [o.quote]));
     var c = composerBox({
-      placeholder: t("Add a comment"), submitWord: t("Comment"), title: true,
+      placeholder: t("Add a comment"), submitWord: t("Comment"), title: true, images: true,
       onEsc: function () { closePop(); },
       // closed once the thread is made, not once the list is back: the
       // page may ask again at once
-      submit: function (text, toAgent) { return startThread(o, text, toAgent, function () { if (pop && pop.node === node) closePop(); }); }
+      submit: function (text, toAgent, imgs) { return startThread(o, text, toAgent, function () { if (pop && pop.node === node) closePop(); }, imgs); }
     });
     node.appendChild(c.node);
     close.addEventListener("click", closePop);
-    pop = { node: node, composer: true, dirty: function () { return !!c.ta.value.trim(); }, onClose: o.onClose };
+    pop = { node: node, composer: true, anchorName: o.anchor ? (o.anchor.name || o.anchor.path || "") : "", dirty: function () { return !!c.ta.value.trim(); }, onClose: o.onClose };
+    if (caReg) toPage({ type: "ca-composing", on: true });
+    if (caReg && caReg.ui) caSendUI();
     place(node, x, y);
     if (o.text) c.set(o.text);
     // every composer here is opened by the page's word: the viewer reads
@@ -552,8 +845,9 @@
   }
   // made: called once the thread is, after o.done (a composer closed
   // first would tell the page it wasn't sent)
-  function startThread(o, text, toAgent, made) {
-    var body = { anchor: o.anchor || null, label: o.label || "", quote: o.quote || "", text: text, version: latest };
+  function startThread(o, text, toAgent, made, imgs) {
+    var body = { anchor: o.anchor || null, label: o.label || "", detail: o.detail || "", quote: o.quote || "", text: text, version: latest };
+    if (imgs && imgs.length) body.images = imgs;
     var go = function () {
       return api("create", Object.assign({ send: !!toAgent, agent: toAgent || "" }, body)).then(function (j) {
         if (o.done) o.done(j, toAgent);
@@ -582,7 +876,7 @@
   // a file the page offers: the viewer is asked here, at magpie's origin,
   // one file at a time, and it is saved only on their Save. The page's
   // word is checked again: it may post without its runtime.
-  var EXTS = /\.(gif|png|jpe?g|webp|mp4|webm|txt|json|md|docx|pptx|epub|csv|ttf|html|svg|pdf|xlsx|zip|fig)$/i, MAXSAVE = 64 << 20;
+  var EXTS = /\.(gif|png|jpe?g|webp|mp4|webm|txt|json|md|docx|pptx|epub|csv|ics|ttf|html|svg|pdf|xlsx|zip|fig)$/i, MAXSAVE = 64 << 20;
   var saving = null;
   function sizeOf(n) {
     var u = n < 1024 ? ["byte", n] : n < 1048576 ? ["kilobyte", n / 1024] : ["megabyte", n / 1048576];
@@ -652,11 +946,13 @@
   // the page's tts: each line's audio is asked for here, with the shell's
   // token, and handed to the page to play; while it reads, a Stop sits
   // at the bottom, and Escape stops it too
-  var readingBar = null;
+  var readingBar = null, soundBtn = null, soundOn = true;
   function readLine(d) {
     var answer = function (a) { a.type = "tts-audio"; a.req = d.req; toPage(a); };
     if (typeof d.text !== "string" || typeof d.voice !== "string") return answer({ error: "upstream_error" });
-    fetch(C.api + "/tts", { method: "POST", body: JSON.stringify({ t: C.token, text: d.text, voice: d.voice, version: C.pinned ? C.version : 0 }), headers: { "Content-Type": "text/plain" }, cache: "no-store" })
+    var body = { t: C.token, text: d.text, voice: d.voice, version: C.pinned ? C.version : 0 };
+    if (typeof d.language === "string" && d.language) body.language = d.language;
+    fetch(C.api + "/tts", { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "text/plain" }, cache: "no-store" })
       .then(function (r) {
         if (r.ok) return r.blob().then(function (b) { answer({ blob: b }); });
         var after = parseFloat(r.headers.get("Retry-After") || "");
@@ -667,6 +963,50 @@
           answer(a);
         });
       }, function () { answer({ error: "unavailable", message: t("magpie can't be reached") }); });
+  }
+  function syncSoundBtn() {
+    if (!soundBtn) return;
+    soundBtn.setAttribute("aria-pressed", String(!soundOn));
+    var lbl = soundOn ? t("Mute") : t("Unmute");
+    soundBtn.title = lbl;
+    soundBtn.setAttribute("aria-label", lbl);
+    var s = soundBtn.querySelector("svg");
+    if (s) s.innerHTML = soundOn ? SVG.soundOn : SVG.soundOff;
+  }
+  function setSoundBtn(d) {
+    var r = d.rect;
+    if (!r || !(r.w > 0 && r.h > 0)) {
+      if (soundBtn) { soundBtn.remove(); soundBtn = null; }
+      if (d.req) toPage({ type: "tts-sound-done", req: d.req, drawn: false });
+      toPage({ type: "tts-sound", drawn: false, on: soundOn });
+      return;
+    }
+    if (!soundBtn) {
+      soundBtn = icon(soundOn ? "soundOn" : "soundOff", soundOn ? t("Mute") : t("Unmute"), "soundbtn");
+      soundBtn.addEventListener("click", function () {
+        soundOn = !soundOn;
+        if (!soundOn) toPage({ type: "tts-stop" });
+        syncSoundBtn();
+        toPage({ type: "tts-sound", drawn: true, on: soundOn });
+      });
+      // under all the shell draws: the page says where it goes, and a
+      // question or the bar is never covered by it
+      ui.insertBefore(soundBtn, ui.firstChild);
+    }
+    var f = frame.getBoundingClientRect();
+    // inside the page, whatever it says
+    var x0 = Math.min(Math.max(+r.x || 0, 0), f.width), y0 = Math.min(Math.max(+r.y || 0, 0), f.height);
+    var x1 = Math.min(Math.max((+r.x || 0) + +r.w, x0), f.width), y1 = Math.min(Math.max((+r.y || 0) + +r.h, y0), f.height);
+    soundBtn.style.left = f.left + x0 + "px";
+    soundBtn.style.top = f.top + y0 + "px";
+    soundBtn.style.width = x1 - x0 + "px";
+    soundBtn.style.height = y1 - y0 + "px";
+    soundBtn.style.display = x1 > x0 && y1 > y0 ? "" : "none";
+    soundBtn.classList.toggle("light", r.tone === "light");
+    soundBtn.classList.toggle("dark", r.tone === "dark");
+    syncSoundBtn();
+    if (d.req) toPage({ type: "tts-sound-done", req: d.req, drawn: true });
+    toPage({ type: "tts-sound", drawn: true, on: soundOn });
   }
   function drawReading(state) {
     var on = state === "starting" || state === "speaking" || state === "paused";
@@ -828,7 +1168,7 @@
   }
   function startDict(d) {
     if (dict) { if (!dict.ending && dict.stream) dState("listening"); return; }
-    var lang = typeof d.language === "string" && /^[a-z]{2}(-[A-Za-z]{2})?$/.test(d.language) ? d.language : "";
+    var lang = typeof d.language === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/.test(d.language) ? d.language : "";
     var s = { lang: lang, chain: Promise.resolve(), began: Date.now(), floor: 0, voiceAt: 0 };
     dict = s;
     dState("starting");
@@ -918,7 +1258,9 @@
   }
   // every decision kept for this artifact: what the page reads without asking
   function grantsOf() {
-    var g = { dictation: grantOf(), files: fGrantOf(), comments: cGrantOf(), mcp: {} };
+    var devs = {};
+    DEV_CAPS.forEach(function (c) { devs[c] = devGrantOf(c); });
+    var g = { dictation: grantOf(), files: fGrantOf(), comments: cGrantOf(), paste: pGrantOf(), devices: devs, mcp: {} };
     try {
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
@@ -956,14 +1298,16 @@
         if (g === "granted" && on[m.server]) out.push(on[m.server]);
         else if (g === "prompt") out.push({ server: m.server, kind: "connector", authStatus: "unknown", tools: (m.tools || []).map(function (n) { return { name: n, description: "" }; }) });
       });
-      return { servers: out, manifest: j.manifest || [], connected: on, off: j.off };
+      return { servers: out, manifest: j.manifest || [], connected: on, off: j.off, fileArgs: !!j.fileArgs };
     });
   }
-  // the question, for one or more servers: "granted", "denied", or
+  // the question, for one or more servers: "granted", "once", "denied", or
   // "dismissed" when closed unanswered or another question is open
-  function askMCP(list) {
+  function askMCP(list, opts) {
     var names = list.map(function (m) { return m.server; }).join(", ");
-    if (mAsk) return mAsk.names === names ? mAsk.p : Promise.resolve("dismissed");
+    // a call that joins an open question takes its Allow or Don't allow;
+    // Allow once was for the call that asked, so this one asks itself
+    if (mAsk) return mAsk.names === names ? mAsk.p.then(function (a) { return a === "once" ? askMCP(list, opts) : a; }) : Promise.resolve("dismissed");
     if (saving || dAsk || fAsk || cAsk || perms) return Promise.resolve("dismissed");
     var tools = [];
     list.forEach(function (m) { (m.tools || []).forEach(function (n) { if (tools.indexOf(n) < 0) tools.push(n); }); });
@@ -973,12 +1317,13 @@
     var q = el("div", "ask", [t("Let “{name}” use {server}?", { name: C.title || "", server: names })]);
     q.id = "mcp-q";
     node.setAttribute("aria-labelledby", "mcp-q");
-    var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
+    var no = button(t("Don't allow")), once = opts && opts.once ? button(t("Allow once")) : null, yes = button(t("Allow"), "primary");
     node.appendChild(q);
     if (tools.length) node.appendChild(el("div", "size", [t("It can run {tools} as you.", { tools: shown })]));
-    node.appendChild(el("div", "acts", [no, yes]));
+    node.appendChild(el("div", "acts", [no, once, yes]));
     yes.disabled = no.disabled = true;
-    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    if (once) once.disabled = true;
+    var arm = setTimeout(function () { yes.disabled = no.disabled = false; if (once) once.disabled = false; }, ARM);
     var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
     var mine = { node: node, names: names };
     mine.p = new Promise(function (res) {
@@ -989,7 +1334,7 @@
         clearTimeout(arm);
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
-        if (a !== "dismissed") {
+        if (a === "granted" || a === "denied") {
           list.forEach(function (m) { setMGrant(m.server, a); });
           toPage({ type: "grants", grants: grantsOf() });
         }
@@ -998,6 +1343,7 @@
     });
     mAsk = mine;
     no.addEventListener("click", function () { mine.done("denied"); });
+    if (once) once.addEventListener("click", function () { mine.done("once"); });
     yes.addEventListener("click", function () { mine.done("granted"); });
     ui.appendChild(node);
     node.getBoundingClientRect();
@@ -1022,7 +1368,7 @@
       toPage(j.error ? { type: "mcp-done", req: d.req, error: j.error } : { type: "mcp-done", req: d.req, result: j });
     };
     if (d.op === "list") {
-      mcpList(d.server).then(function (j) { done(j.error ? j : { servers: j.servers }); });
+      mcpList(d.server).then(function (j) { done(j.error ? j : (j.fileArgs ? { servers: j.servers, fileArgs: true } : { servers: j.servers })); });
       return;
     }
     if (d.op !== "call" && d.op !== "describe") return done(mErr("bad_request", "no such MCP request"));
@@ -1039,22 +1385,34 @@
         if (!m) return mErr("not_in_manifest", server + " isn't in the page's manifest", { server: server });
         // magpie's hub off runs no server: the page hears that, not a missing name
         if (!j.connected[server]) return mErr("server_not_connected", j.off || "no MCP server named " + server + " is in magpie's Library on this computer", { server: server });
-        return askMCP([m]).then(function (a) {
-          if (a === "granted") return a;
+        return askMCP([m], { once: d.op === "call" }).then(function (a) {
+          if (a === "granted" || a === "once") return a;
           if (a === "denied") return mErr("not_in_manifest", "the viewer didn't allow " + server + " for this page", { server: server });
           return mErr("upstream_error", "the viewer didn't answer", { server: server, retryable: true, retryAfterMs: 3000 });
         });
       });
     }
     ready.then(function (a) {
-      if (a !== "granted") return done(a);
+      if (a !== "granted" && a !== "once") return done(a);
       if (ac.signal.aborted) return done(mErr("cancelled", "the call was cancelled", { server: server }));
       var b = { op: d.op, server: server, tool: d.tool };
       if (d.op === "call") {
         b.input = d.input;
         b.watch = !!d.watch;
+        b.files = fGrantOf() === "granted";
       }
-      mcpFetch(b, ac.signal).then(done);
+      mcpFetch(b, ac.signal).then(function (j) {
+        // magpie found a project file in the input ({$file: {path}}) the
+        // viewer hasn't allowed, and ran nothing: ask, then call again
+        if (b.files || !j.error || j.error.code !== "files_consent_required") return done(j);
+        if (!d.ask) return done(mErr("approval_required", "a watch never asks: read a project file, or call the tool once, to be allowed the folder", { server: server }));
+        filesReady().then(function (fno) {
+          if (fno) return done(mErr("not_in_manifest", (fno.error && fno.error.message) || "the viewer didn't allow reading project files", { server: server }));
+          if (ac.signal.aborted) return done(mErr("cancelled", "the call was cancelled", { server: server }));
+          b.files = true;
+          mcpFetch(b, ac.signal).then(done);
+        });
+      });
     });
   }
 
@@ -1268,6 +1626,206 @@
     });
   }
 
+  // -- paste, browser devices, network & ui shell bridge ----------------
+  var DEV_NAMES = {
+    camera: "Camera", microphone: "Microphone", geolocation: "Location",
+    midi: "MIDI", motion: "Motion sensors", screenshare: "Screen share", speech: "Speech recognition"
+  };
+  var pAsk = null, pCool = 0, devAsk = null, devCool = 0;
+  var hwPill = null, pageDeclaredDevs = [], uiHello = false;
+  function drawHWPill() {
+    var active = pageDeclaredDevs.filter(function (c) { return devGrantOf(c) === "granted"; });
+    if (!active.length) {
+      if (hwPill) { hwPill.remove(); hwPill = null; }
+      return;
+    }
+    var labels = active.map(function (c) { return t(DEV_NAMES[c] || c); }).join(" · ");
+    if (!hwPill) {
+      hwPill = el("button", "hw-pill", [el("span", "dot"), el("span", "hw-lbl")]);
+      hwPill.type = "button";
+      hwPill.addEventListener("click", function () {
+        if (!perms) openPerms(0, { devices: pageDeclaredDevs.slice(), dictation: false, comments: false, files: false, mcp: false });
+      });
+      ui.appendChild(hwPill);
+    }
+    hwPill.querySelector(".hw-lbl").textContent = labels;
+    hwPill.title = t("Permissions") + ": " + labels;
+  }
+  function askPaste() {
+    if (pAsk) return pAsk.p;
+    if (saving || dAsk || fAsk || cAsk || mAsk || devAsk || perms) return Promise.resolve("dismissed");
+    var mine = {};
+    pAsk = mine;
+    var node = el("div", "pop save");
+    node.setAttribute("role", "alertdialog");
+    var q = el("div", "ask", [t("Let “{name}” read your clipboard?", { name: C.title || "" })]);
+    q.id = "paste-q";
+    node.setAttribute("aria-labelledby", "paste-q");
+    var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
+    node.appendChild(q);
+    node.appendChild(el("div", "acts", [no, yes]));
+    yes.disabled = no.disabled = true;
+    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
+    mine.p = new Promise(function (res) {
+      mine.done = function (a) {
+        if (pAsk !== mine) return;
+        pAsk = null;
+        clearTimeout(timer);
+        clearTimeout(arm);
+        node.classList.remove("in");
+        setTimeout(function () { node.remove(); }, 120);
+        if (a !== "dismissed") {
+          setPGrant(a);
+          toPage({ type: "grants", grants: grantsOf() });
+        } else pCool = Date.now() + 3000;
+        res(a);
+      };
+    });
+    no.addEventListener("click", function () { mine.done("denied"); });
+    yes.addEventListener("click", function () { mine.done("granted"); });
+    ui.appendChild(node);
+    node.getBoundingClientRect();
+    node.classList.add("in");
+    return mine.p;
+  }
+  function pasteOp(d) {
+    var done = function (m) { m.type = "paste-done"; m.req = d.req; toPage(m); };
+    var g = pGrantOf();
+    var ready = g === "granted" ? Promise.resolve("granted")
+      : g === "denied" ? Promise.resolve("denied")
+      : Date.now() < pCool ? Promise.resolve("dismissed")
+      : askPaste();
+    ready.then(function (a) {
+      if (a !== "granted") {
+        return done({ error: { code: "not_granted", message: a === "denied" ? "the viewer did not allow clipboard access" : "the viewer did not answer" } });
+      }
+      var cb = navigator.clipboard;
+      if (!cb) return done({ error: { code: "unavailable", message: "clipboard API unavailable" } });
+      var readAll = typeof cb.read === "function"
+        ? cb.read().then(function (items) {
+            var out = {}, work = [];
+            (items || []).forEach(function (it) {
+              var types = it && it.types ? it.types : [];
+              if (out.text === undefined && types.indexOf("text/plain") >= 0) {
+                work.push(it.getType("text/plain").then(function (b) { return b.text(); }).then(function (s) { if (s) out.text = s; }, function () {}));
+              }
+              var imgType = types.find(function (ty) { return ty.indexOf("image/") === 0; });
+              if (!out.image && imgType) {
+                work.push(it.getType(imgType).then(function (b) {
+                  return b.arrayBuffer().then(function (buf) { out.image = { bytes: buf, type: b.type || imgType }; });
+                }, function () {}));
+              }
+            });
+            return Promise.all(work).then(function () { return out; });
+          })
+        : Promise.reject(new Error("no read"));
+      readAll.catch(function () {
+        if (typeof cb.readText !== "function") throw { code: "unavailable", message: "clipboard read unavailable" };
+        return cb.readText().then(function (s) { return s ? { text: s } : {}; });
+      }).then(function (res) {
+        if (!res || (res.text === undefined && !res.image)) {
+          return done({ error: { code: "empty", message: "nothing to paste" } });
+        }
+        done({ result: res });
+      }, function (e) {
+        var code = e && e.code ? e.code : (e && e.name === "NotAllowedError" ? "not_granted" : "unavailable");
+        done({ error: { code: code, message: (e && e.message) || "could not read clipboard" } });
+      });
+    });
+  }
+  function askDevice(cap) {
+    if (devAsk) return devAsk.p;
+    if (saving || dAsk || fAsk || cAsk || mAsk || pAsk || perms) return Promise.resolve("dismissed");
+    var mine = {};
+    devAsk = mine;
+    var node = el("div", "pop save");
+    node.setAttribute("role", "alertdialog");
+    var q = el("div", "ask", [t("Let “{name}” use {device}?", { name: C.title || "", device: t(DEV_NAMES[cap] || cap) })]);
+    q.id = "dev-q";
+    node.setAttribute("aria-labelledby", "dev-q");
+    var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
+    node.appendChild(q);
+    node.appendChild(el("div", "acts", [no, yes]));
+    yes.disabled = no.disabled = true;
+    var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
+    var timer = setTimeout(function () { mine.done("dismissed"); }, 60000);
+    mine.p = new Promise(function (res) {
+      mine.done = function (a) {
+        if (devAsk !== mine) return;
+        devAsk = null;
+        clearTimeout(timer);
+        clearTimeout(arm);
+        node.classList.remove("in");
+        setTimeout(function () { node.remove(); }, 120);
+        if (a !== "dismissed") setDevGrant(cap, a);
+        else devCool = Date.now() + 3000;
+        res(a);
+      };
+    });
+    no.addEventListener("click", function () { mine.done("denied"); });
+    yes.addEventListener("click", function () { mine.done("granted"); });
+    ui.appendChild(node);
+    node.getBoundingClientRect();
+    node.classList.add("in");
+    return mine.p;
+  }
+  function devAskFor(list) {
+    var want = list.filter(function (c) { return DEV_CAPS.indexOf(c) >= 0 && devGrantOf(c) === "prompt"; });
+    if (!want.length || Date.now() < devCool) return Promise.resolve(false);
+    var grantedAny = false;
+    return want.reduce(function (p, cap) {
+      return p.then(function () {
+        return askDevice(cap).then(function (a) { if (a === "granted") grantedAny = true; });
+      });
+    }, Promise.resolve()).then(function () { return grantedAny; });
+  }
+  function sendUIState() {
+    if (!uiHello) return;
+    var openCount = threads.filter(function (th) { return !th.resolved; }).length;
+    toPage({
+      type: "ui-state",
+      share: { action: "copy", access: "private", label: t("Share"), open: false },
+      comment: {
+        label: t("Comments"),
+        open: mode || !!drawer,
+        mode: mode,
+        list: !!drawer,
+        covers: !!drawer,
+        count: openCount,
+        badge: openCount > 0 ? String(openCount) : undefined,
+        menu: { label: t("Comments"), open: !!drawer }
+      },
+      people: {
+        label: t("People"),
+        open: false,
+        total: 1,
+        faces: [{ initials: t("You").slice(0, 1).toUpperCase(), color: "#0a84ff" }]
+      }
+    });
+  }
+  function handleUIAction(d) {
+    if (d.kind === "comment") {
+      if (d.menu !== undefined) {
+        if (d.menu) openDrawer(); else closeDrawer();
+      } else if (d.list !== undefined) {
+        if (d.list) openDrawer(); else closeDrawer();
+      } else if (d.open !== undefined) {
+        setMode(!!d.open);
+      }
+      sendUIState();
+      return;
+    }
+    if (d.kind === "share") {
+      var u = location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(u).catch(function () {});
+      }
+      flash(t("Link copied"));
+      sendUIState();
+    }
+  }
+
   // the page's Permissions: what the viewer decided for this artifact,
   // and where they change it. serves: what the page can be allowed
   var perms = null;
@@ -1309,6 +1867,23 @@
       node.appendChild(el("div", "perm", [name, seg]));
     }
     if (serves.dictation) row(t("Dictation"), grantOf, setGrant);
+    if (serves.paste) row(t("Clipboard"), pGrantOf, function (g) {
+      setPGrant(g);
+      toPage({ type: "grants", grants: grantsOf() });
+    });
+    if (Array.isArray(serves.devices)) {
+      serves.devices.forEach(function (cap) {
+        if (DEV_CAPS.indexOf(cap) < 0) return;
+        row(t(DEV_NAMES[cap] || cap), function () { return devGrantOf(cap); }, function (g) {
+          var was = devGrantOf(cap);
+          setDevGrant(cap, g);
+          syncFrameAllow();
+          drawHWPill();
+          toPage({ type: "grants", grants: grantsOf(), delegated: activeDelegated.slice() });
+          if ((was === "granted") !== (g === "granted")) hotReload(shown, false, shown);
+        });
+      });
+    }
     if (serves.comments) row(t("Comments"), cGrantOf, function (g) {
       setCGrant(g);
       toPage({ type: "grants", grants: grantsOf() });
@@ -1323,6 +1898,11 @@
         toPage({ type: "grants", grants: grantsOf() });
       });
     });
+    if (Array.isArray(serves.network) && serves.network.length) {
+      var nl = el("div", "netlist", [el("div", "nl-h", [t("Network")])]);
+      serves.network.forEach(function (o) { nl.appendChild(el("div", "nl-item", [o])); });
+      node.appendChild(nl);
+    }
     var close = button(t("Close"));
     node.appendChild(el("div", "acts", [close]));
     perms.done = function () {
@@ -1342,7 +1922,9 @@
 
   // a thread's card
   // prefill: the page's sendToClaude into the thread {text, sent(j), onClose}
-  function openCard(id, at, prefill) {
+  // byPage: the page opened it, where it chose, so no click or key meant
+  // for the page lands on Resolve, Delete, Try again or a send
+  function openCard(id, at, prefill, byPage) {
     var th = byId(id);
     if (!th) return;
     if (pop && pop.thread === id) { closePop(); return; }
@@ -1359,13 +1941,15 @@
     var run = el("div");
     node.appendChild(run);
     var c = composerBox({
-      placeholder: t("Reply"), submitWord: t("Reply"), title: true,
+      placeholder: t("Reply"), submitWord: t("Reply"), title: true, images: true,
       // a reply goes on with the agent the thread went to
       agent: th.run && th.run.agent,
       onEsc: function () { closePop(); },
-      submit: function (text, toAgent) {
+      submit: function (text, toAgent, imgs) {
         var go = function (send) {
-          return api("reply", { thread: id, text: text, send: !!send, agent: send || "" }).then(function (j) {
+          var body = { thread: id, text: text, send: !!send, agent: send || "" };
+          if (imgs && imgs.length) body.images = imgs;
+          return api("reply", body).then(function (j) {
             // posted: the box empties now, not once the list is back, so
             // the page's next ask finds nothing unsaved
             c.set("");
@@ -1380,18 +1964,59 @@
       }
     });
     node.appendChild(c.node);
+    var editingId = null;
     function fill() {
       var cur = byId(id);
       if (!cur) { closePop(); return; }
       msgs.textContent = "";
       cur.comments.forEach(function (cm) {
-        var who = el("div", "who", [whoName(cm), el("time", null, [ago(cm.at)])]);
-        if (!cm.agent && (cm.author === me || !cm.author) && cur.comments.length > 1) {
-          var x = icon("trash", t("Delete"));
-          x.addEventListener("click", function () { api("delete", { thread: id, comment: cm.id }).then(load, function () {}); });
-          who.appendChild(x);
+        var kids = [whoName(cm), el("time", null, [ago(cm.at)])];
+        if (cm.edited) kids.push(el("span", "edited", ["(" + t("Edited") + ")"]));
+        var mine = !cm.agent && (cm.author === me || !cm.author);
+        if (mine) {
+          var acts = el("span", "wacts");
+          var ed = icon("edit", t("Edit"));
+          ed.addEventListener("click", function () { editingId = cm.id; fill(); });
+          acts.appendChild(ed);
+          if (cur.comments.length > 1) {
+            var x = icon("trash", t("Delete"));
+            x.addEventListener("click", function () { api("delete", { thread: id, comment: cm.id }).then(load, function () {}); });
+            acts.appendChild(x);
+          }
+          kids.push(acts);
         }
-        msgs.appendChild(el("div", "msg", [who, el("div", "text", [cm.text])]));
+        var who = el("div", "who", kids);
+        var bodyNode;
+        if (editingId === cm.id) {
+          var eta = el("textarea");
+          eta.value = cm.text;
+          eta.rows = 2;
+          grow(eta);
+          var eErr = el("div", "err");
+          var eCancel = button(t("Cancel")), eSave = button(t("Save"), "primary");
+          eCancel.addEventListener("click", function () { editingId = null; fill(); });
+          eSave.addEventListener("click", function () {
+            var nv = eta.value.trim();
+            if (!nv) return;
+            eSave.disabled = true;
+            api("edit", { thread: id, comment: cm.id, text: nv }).then(function () { editingId = null; return load(); }, function (e) { eSave.disabled = false; eErr.textContent = e.message; });
+          });
+          bodyNode = el("div", "editbox", [eta, el("div", "row", [eErr, eCancel, eSave])]);
+          requestAnimationFrame(function () { eta.focus(); });
+        } else {
+          bodyNode = el("div", "text", [cm.text]);
+        }
+        var mKids = [who, bodyNode];
+        if (cm.images && cm.images.length) {
+          var ig = el("div", "cimgs view");
+          cm.images.forEach(function (imgId) {
+            var im = el("img");
+            im.src = C.api + "/comment-image/" + encodeURIComponent(imgId) + "?t=" + encodeURIComponent(C.token);
+            ig.appendChild(el("div", "cimg", [im]));
+          });
+          mKids.push(ig);
+        }
+        msgs.appendChild(el("div", "msg", mKids));
       });
       run.textContent = "";
       var r = cur.run, name = r && agentName(r.agent);
@@ -1441,10 +2066,12 @@
     if (drawer && x > innerWidth - 360) x = innerWidth - 352 - 14 - 320;
     place(node, Math.max(12, x), y);
     drawPins();
-    if (th.anchor && th.anchor.path) toPage({ type: "reveal", path: th.anchor.path });
+    if (caReg) toPage({ type: "ca-reveal", id: id });
+    else if (th.anchor && th.anchor.path) toPage({ type: "reveal", path: th.anchor.path });
+    if (caReg && caReg.ui) caSendUI();
     c.ta.focus();
-    if (prefill) {
-      c.set(prefill.text);
+    if (prefill) c.set(prefill.text);
+    if (prefill || byPage) {
       c.hold();
       holdClicks(node);
     }
@@ -1477,6 +2104,37 @@
       return;
     }
     if (!openComposer(o)) answer({ error: "unavailable" });
+  }
+
+  // room.sendToClaudeSession from the page: stage in composer or send on viewer confirmation
+  function roomSendFromPage(d) {
+    var answer = function (m) { m.type = "room-sent"; m.req = d.req; toPage(m); };
+    (loading || Promise.resolve()).then(function () {
+      if (agent.can !== "available") return answer({ error: { code: "claude_unavailable", message: t("No agent can take it on this computer") } });
+      var payload = d.data;
+      if (d.attachPresence && d.presence && typeof d.presence === "object" && Object.keys(d.presence).length) {
+        payload = { data: d.data, presence: d.presence };
+      }
+      var text = JSON.stringify(payload, null, 2);
+      if (d.deliver !== "send") {
+        if (!openComposer({ text: text, label: C.title || t("The whole page") })) return answer({ error: { code: "unavailable", message: "composer busy" } });
+        return answer({ to: "pane" });
+      }
+      var done = false;
+      var o = {
+        text: text, send: true, label: C.title || t("The whole page"),
+        done: function (j, sent) {
+          done = true;
+          if (!sent) return answer({ error: { code: "consent_required", message: "the viewer didn't send it" } });
+          roomSends[j.threadId] = d.id;
+          roomSendStates[j.threadId] = "working";
+          answer({ to: "session" });
+          toPage({ type: "room-send-status", id: d.id, state: "working" });
+        },
+        onClose: function () { if (!done) answer({ error: { code: "consent_required", message: "the viewer didn't send it" } }); }
+      };
+      if (!openComposer(o)) answer({ error: { code: "unavailable", message: "composer busy" } });
+    });
   }
 
   // -- the bar and the list ---------------------------------------------
@@ -1760,6 +2418,19 @@
       if (focused) pageComposer.ta.focus();
     }
     if (pop && pop.fill) pop.fill();
+    Object.keys(roomSends).forEach(function (tid) {
+      var th = byId(tid), sid = roomSends[tid];
+      if (!th || !th.run) return;
+      var st = th.run.state === "waiting" ? "queued" : th.run.state;
+      if (roomSendStates[tid] !== st) {
+        roomSendStates[tid] = st;
+        toPage({ type: "room-send-status", id: sid, state: st, reason: th.run.error || undefined });
+        if (st === "done" || st === "failed") delete roomSends[tid];
+      }
+    });
+    if (caReg) caSendThreads();
+    if (caReg && caReg.ui) caSendUI();
+    if (uiHello) sendUIState();
     sendPins();
     drawPins();
   }
@@ -1771,6 +2442,8 @@
       else if (fAsk) fAsk.done("dismissed");
       else if (cAsk) cAsk.done("dismissed");
       else if (dAsk) dAsk.done("dismissed");
+      else if (pAsk) pAsk.done("dismissed");
+      else if (devAsk) devAsk.done("dismissed");
       else if (mAsk) mAsk.done("dismissed");
       else if (perms) perms.done();
       else if (listenBar) stopDict(dict, "viewer_stopped");
@@ -1795,8 +2468,9 @@
         latest = d.version;
         // a page that follows its versions reloads itself
         if (!C.pinned) {
+          var prev = shown;
           shown = d.version;
-          if (!pageFollows) frame.src = C.src;
+          if (!pageFollows) hotReload(d.version, false, prev);
         }
         reload = true;
       }
