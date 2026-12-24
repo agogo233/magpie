@@ -47,10 +47,11 @@ var DeviceCaps = []string{"camera", "geolocation", "microphone", "midi", "motion
 // them; permissions is built in and never declared. self is artifact's
 // former name, and resolves the same namespace.
 var ServedCaps = []string{
-	"artifact", "assets", "camera", "comments", "db", "dictation",
-	"downloads", "embed", "files", "geolocation", "mcp", "microphone",
-	"midi", "motion", "network", "paste", "reads", "room", "sample",
-	"screenshare", "self", "session", "speech", "trace", "tts", "ui", "user",
+	"artifact", "assets", "call", "camera", "comments", "db", "desktop",
+	"dictation", "downloads", "embed", "endpoints", "files", "geolocation",
+	"mcp", "microphone", "midi", "motion", "network", "paste", "reads",
+	"room", "sample", "screenshare", "self", "server", "session", "speech",
+	"trace", "tts", "ui", "user",
 }
 
 // Capabilities is a version's declaration, by name.
@@ -156,6 +157,26 @@ func ParseCapabilities(raw json.RawMessage) (Capabilities, error) {
 	if v, ok := c["session"]; ok {
 		if _, err := ParseSessionConfig(v); err != nil {
 			return nil, fmt.Errorf("capability session: %w", err)
+		}
+	}
+	if v, ok := c["endpoints"]; ok {
+		if _, err := ParseEndpointsConfig(v); err != nil {
+			return nil, fmt.Errorf("capability endpoints: %w", err)
+		}
+	}
+	if v, ok := c["server"]; ok {
+		if _, err := ParseServerConfig(v); err != nil {
+			return nil, fmt.Errorf("capability server: %w", err)
+		}
+	}
+	if v, ok := c["call"]; ok {
+		if _, err := ParseCallConfig(v); err != nil {
+			return nil, fmt.Errorf("capability call: %w", err)
+		}
+	}
+	if v, ok := c["desktop"]; ok {
+		if _, err := ParseDesktopConfig(v); err != nil {
+			return nil, fmt.Errorf("capability desktop: %w", err)
 		}
 	}
 	for _, name := range []string{"artifact", "self"} {
@@ -398,16 +419,25 @@ func (c Capabilities) SampleWebSearch() (bool, int) {
 
 // MCPConfig is the mcp capability's declaration: the manifest of the
 // servers, and each one's tools, the page may call. A server is a
-// Library MCP server's name, or host:<name> for one on this computer,
-// which in magpie is every Library server too.
+// Library MCP server's name, host:<name> for one on this computer, or an
+// artifact-backed server (kind: "artifact" or listed in artifactServers)
+// exposing another artifact's OpenAPI endpoints as MCP tools.
 type MCPConfig struct {
-	Servers []MCPServerDecl `json:"servers"`
+	Servers         []MCPServerDecl `json:"servers"`
+	ArtifactServers []MCPServerDecl `json:"artifactServers,omitempty"`
 }
 
 // MCPServerDecl is one server of the mcp manifest.
 type MCPServerDecl struct {
-	Server string   `json:"server"`
-	Tools  []string `json:"tools"`
+	Server   string   `json:"server"`
+	Kind     string   `json:"kind,omitempty"`     // "" | "connector" | "artifact"
+	Artifact string   `json:"artifact,omitempty"` // target artifact id when Kind == "artifact"
+	Tools    []string `json:"tools"`
+	// Resources and Prompts: the page reads all of the server's resources,
+	// or gets all of its prompts. A manifest doesn't pick among them, so
+	// it says that it reads them, and the viewer is asked in those words.
+	Resources bool `json:"resources,omitempty"`
+	Prompts   bool `json:"prompts,omitempty"`
 }
 
 const (
@@ -430,45 +460,105 @@ func mcpToolName(t string) bool {
 // ParseMCPConfig reads the mcp capability's declaration.
 func ParseMCPConfig(raw json.RawMessage) (*MCPConfig, error) {
 	c := &MCPConfig{}
-	shape := errors.New(`it is {"servers": [{"server": "<name>", "tools": ["<tool>", ...]}]}`)
+	shape := errors.New(`it is {"servers": [{"server": "<name>", "tools": ["<tool>", ...], "resources": <true to read its resources>, "prompts": <true to get its prompts>}]}`)
 	if len(raw) == 0 || json.Unmarshal(raw, c) != nil {
 		return nil, shape
 	}
-	if len(c.Servers) == 0 || len(c.Servers) > mcpMostServers {
+	total := len(c.Servers) + len(c.ArtifactServers)
+	if total == 0 || total > mcpMostServers {
 		return nil, fmt.Errorf("servers lists 1 to %d servers: %w", mcpMostServers, shape)
 	}
 	seen := map[string]bool{}
-	for _, s := range c.Servers {
-		if s.Server == "" || len(s.Server) > 200 || strings.ContainsFunc(s.Server, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			return nil, fmt.Errorf("server %q isn't a server's name", s.Server)
-		}
-		if seen[s.Server] {
-			return nil, fmt.Errorf("server %q is listed twice", s.Server)
-		}
-		seen[s.Server] = true
-		if len(s.Tools) == 0 || len(s.Tools) > mcpMostTools {
-			return nil, fmt.Errorf("server %q lists 1 to %d tools", s.Server, mcpMostTools)
-		}
-		tools := map[string]bool{}
-		for _, t := range s.Tools {
-			if !mcpToolName(t) {
-				return nil, fmt.Errorf("server %q: %q isn't a tool's name", s.Server, t)
+	checkList := func(list []MCPServerDecl, defaultKind string) error {
+		for i := range list {
+			s := &list[i]
+			if s.Kind == "" {
+				s.Kind = defaultKind
 			}
-			if tools[t] {
-				return nil, fmt.Errorf("server %q lists tool %q twice", s.Server, t)
+			if s.Kind != "" && s.Kind != "connector" && s.Kind != "artifact" {
+				return fmt.Errorf("server %q: kind must be connector or artifact", s.Server)
 			}
-			tools[t] = true
+			if s.Server == "" || len(s.Server) > 200 || strings.ContainsFunc(s.Server, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+				return fmt.Errorf("server %q isn't a server's name", s.Server)
+			}
+			if s.Kind == "artifact" {
+				target := s.Artifact
+				if target == "" {
+					target = s.Server
+				}
+				if !ValidID(target) {
+					return fmt.Errorf("artifact server %q must specify a valid target artifact id", s.Server)
+				}
+				s.Artifact = target
+				if s.Resources || s.Prompts {
+					return fmt.Errorf("artifact server %q has tools only, no resources or prompts", s.Server)
+				}
+			}
+			if seen[s.Server] {
+				return fmt.Errorf("server %q is listed twice", s.Server)
+			}
+			seen[s.Server] = true
+			if len(s.Tools) == 0 && !s.Resources && !s.Prompts || len(s.Tools) > mcpMostTools {
+				return fmt.Errorf("server %q lists 1 to %d tools", s.Server, mcpMostTools)
+			}
+			if s.Tools == nil {
+				s.Tools = []string{}
+			}
+			tools := map[string]bool{}
+			for _, t := range s.Tools {
+				if !mcpToolName(t) {
+					return fmt.Errorf("server %q: %q isn't a tool's name", s.Server, t)
+				}
+				if tools[t] {
+					return fmt.Errorf("server %q lists tool %q twice", s.Server, t)
+				}
+				tools[t] = true
+			}
 		}
+		return nil
+	}
+	if err := checkList(c.Servers, ""); err != nil {
+		return nil, err
+	}
+	if err := checkList(c.ArtifactServers, "artifact"); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
 
+// AllServers returns connector servers followed by artifact-backed servers.
+func (c *MCPConfig) AllServers() []MCPServerDecl {
+	if c == nil {
+		return nil
+	}
+	out := make([]MCPServerDecl, 0, len(c.Servers)+len(c.ArtifactServers))
+	out = append(out, c.Servers...)
+	out = append(out, c.ArtifactServers...)
+	return out
+}
+
+// ServerDecl returns the manifest declaration for server, or nil.
+func (c *MCPConfig) ServerDecl(server string) *MCPServerDecl {
+	if c == nil {
+		return nil
+	}
+	for i := range c.Servers {
+		if c.Servers[i].Server == server {
+			return &c.Servers[i]
+		}
+	}
+	for i := range c.ArtifactServers {
+		if c.ArtifactServers[i].Server == server {
+			return &c.ArtifactServers[i]
+		}
+	}
+	return nil
+}
+
 // Tools is the manifest's tools of server, nil if it isn't listed.
 func (c *MCPConfig) Tools(server string) []string {
-	for _, s := range c.Servers {
-		if s.Server == server {
-			return s.Tools
-		}
+	if d := c.ServerDecl(server); d != nil {
+		return d.Tools
 	}
 	return nil
 }
@@ -1050,4 +1140,128 @@ func (rs *ruleSet) can(v Viewer, segs []string, write bool) bool {
 		need = w
 	}
 	return need != LevelSelf && v.Level >= need
+}
+
+// EndpointsConfig is the endpoints capability's OpenAPI 3.1 + handler declaration.
+type EndpointsConfig struct {
+	OpenAPI string                                `json:"openapi,omitempty"`
+	Info    map[string]string                     `json:"info,omitempty"`
+	Paths   map[string]map[string]json.RawMessage `json:"paths,omitempty"`
+	Entry   string                                `json:"entry,omitempty"`
+}
+
+var endpointMethods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
+
+// ParseEndpointsConfig validates the endpoints capability declaration.
+func ParseEndpointsConfig(raw json.RawMessage) (*EndpointsConfig, error) {
+	c := &EndpointsConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"openapi\": \"3.1.0\", \"paths\": {\"/items\": {\"get\": {}}}}")
+		}
+	}
+	if c.OpenAPI == "" {
+		c.OpenAPI = "3.1.0"
+	}
+	if len(c.Paths) > 64 {
+		return nil, errors.New("endpoints declares at most 64 paths")
+	}
+	for p, ops := range c.Paths {
+		if !strings.HasPrefix(p, "/") || len(p) > 200 {
+			return nil, fmt.Errorf("endpoint path %q must start with '/' and be at most 200 chars", p)
+		}
+		for m := range ops {
+			if !endpointMethods[strings.ToUpper(m)] {
+				return nil, fmt.Errorf("endpoint %s: method %q must be GET, POST, PUT, PATCH or DELETE", p, m)
+			}
+		}
+	}
+	if c.Entry != "" {
+		clean, err := CleanPath(c.Entry)
+		if err != nil {
+			return nil, fmt.Errorf("entry: %w", err)
+		}
+		c.Entry = clean
+	}
+	return c, nil
+}
+
+// ServerConfig is the server capability's local-first sync declaration.
+// Scope is only ever "artifact": one state for everyone who has the page.
+type ServerConfig struct {
+	Scope     string   `json:"scope,omitempty"`
+	Entry     string   `json:"entry,omitempty"`
+	Computed  []string `json:"computed,omitempty"`
+	TextPaths []string `json:"textPaths,omitempty"`
+	Files     bool     `json:"files,omitempty"`
+}
+
+// ParseServerConfig validates the server capability declaration.
+func ParseServerConfig(raw json.RawMessage) (*ServerConfig, error) {
+	c := &ServerConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"entry\": \"_server.js\"}")
+		}
+	}
+	if c.Scope == "" {
+		c.Scope = "artifact"
+	}
+	if c.Scope != "artifact" {
+		// taken, a page would show each viewer what the others wrote as
+		// their own
+		return nil, fmt.Errorf("server scope %q isn't kept apart: everyone with the page has the same state, so leave scope out; what is one viewer's own goes in db, with rules", c.Scope)
+	}
+	if c.Entry != "" {
+		clean, err := CleanPath(c.Entry)
+		if err != nil {
+			return nil, fmt.Errorf("entry: %w", err)
+		}
+		c.Entry = clean
+	}
+	return c, nil
+}
+
+// CallConfig is the call capability's voice session declaration.
+type CallConfig struct {
+	Voice    string `json:"voice,omitempty"`
+	Language string `json:"language,omitempty"`
+	Model    string `json:"model,omitempty"`
+	CanShare bool   `json:"canShare,omitempty"`
+}
+
+// ParseCallConfig validates the call capability declaration.
+func ParseCallConfig(raw json.RawMessage) (*CallConfig, error) {
+	c := &CallConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"voice\": \"buttery\", \"canShare\": true}")
+		}
+	}
+	if c.Voice != "" && !slices.Contains([]string{"buttery", "airy", "glassy", "rounded"}, c.Voice) {
+		return nil, fmt.Errorf("voice %q must be buttery, airy, glassy, or rounded", c.Voice)
+	}
+	return c, nil
+}
+
+// DesktopConfig is the desktop capability's standalone app window & OS bridge declaration.
+type DesktopConfig struct {
+	Title       string   `json:"title,omitempty"`
+	Width       int      `json:"width,omitempty"`
+	Height      int      `json:"height,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
+}
+
+// ParseDesktopConfig validates the desktop capability declaration.
+func ParseDesktopConfig(raw json.RawMessage) (*DesktopConfig, error) {
+	c := &DesktopConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, c); err != nil {
+			return nil, errors.New("it is {} or {\"width\": 1000, \"height\": 700, \"permissions\": [\"app\"]}")
+		}
+	}
+	if c.Width < 0 || c.Width > 7680 || c.Height < 0 || c.Height > 4320 {
+		return nil, errors.New("desktop window dimensions must be positive and within screen bounds")
+	}
+	return c, nil
 }

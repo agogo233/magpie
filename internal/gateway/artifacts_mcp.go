@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/uncpath"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -203,20 +204,24 @@ func artifactsMCPTools() []any {
 					},
 					"capabilities": map[string]any{
 						"type": "object",
-						"description": "Declared capabilities ({db:{}, user:{}}): db: JSON store (" + artifactDataTool + "); user: viewer; artifact: self-save; " +
-							"assets: /_blob/; sample: model calls; comments: viewer comments; downloads: file save; tts: speech; dictation: mic-to-text; mcp: Library MCP; files: project dir; room: live presence; " +
-							"paste: clipboard; network: origins; reads: read other db; embed: sub-artifacts; ui: viewer controls; trace: provenance; session: AI threads; plus device perms (camera/microphone/geolocation/midi/motion/display/speech). " +
+						"description": "Declared capabilities ({db:{}, user:{}}): db: store (" + artifactDataTool + "); user: viewer; artifact: self-save; " +
+							"assets: /_blob/; sample: LLM; comments: threads; downloads: save; tts: speech; dictation: STT; mcp: MCP; files: dir; room: live; " +
+							"paste: clipboard; network: origins; reads: other db; embed: sub-pages; ui: controls; trace: tags; session: AI threads; " +
+							"endpoints: HTTP API; server: sync; call: voice; desktop: native app; plus device perms (camera/microphone/geolocation/midi/motion/display/speech). " +
 							"Read " + artifactGuideTool + " first. Omit to keep; {} clears.",
 					},
-					"label":           map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
-					"version":         map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
-					"icon":            map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
-					"session_context": map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
-					"pin":             map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
-					"asset":           map[string]any{"type": "boolean", "description": "Upload file_path/file_paths or copy from_id/asset_ids to /_blob/"},
-					"file_paths":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 32 local files to upload when asset:true"},
-					"from_id":         map[string]any{"type": "string", "description": "Source artifact id/URL to copy asset_ids from"},
-					"asset_ids":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Asset IDs to copy from from_id"},
+					"label":            map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
+					"version":          map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
+					"force":            map[string]any{"type": "boolean", "description": "Bypass version lock"},
+					"overwrite_unread": map[string]any{"type": "boolean", "description": "Bypass unread-version check"},
+					"type":             map[string]any{"type": "string", "description": "Starter template: docs, slides, design, sheets, data, whiteboard, 3d"},
+					"icon":             map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
+					"session_context":  map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
+					"pin":              map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
+					"asset":            map[string]any{"type": "boolean", "description": "Upload file_path/file_paths or copy from_id/asset_ids to /_blob/"},
+					"file_paths":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 32 local files to upload when asset:true"},
+					"from_id":          map[string]any{"type": "string", "description": "Source artifact id/URL to copy asset_ids from"},
+					"asset_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Asset IDs to copy from from_id"},
 				},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
@@ -227,12 +232,13 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":  artifactGuideTool,
 			"title": "Artifact capabilities guide",
-			"description": "How an artifact's page calls the capabilities publish_artifact declares (db, user, artifact, assets, sample, comments, downloads, tts, dictation, mcp, files, room, paste, network, reads, embed, ui, trace, session, permissions): each call's shape, what it answers and its error codes, as Magpie's page runtime serves them. " +
+			"description": "How an artifact's page calls the capabilities publish_artifact declares (db, user, artifact, assets, sample, comments, downloads, tts, dictation, mcp, files, room, paste, network, reads, embed, ui, trace, session, endpoints, server, call, desktop, permissions): each call's shape, what it answers and its error codes, as Magpie's page runtime serves them. " +
 				"Read it before writing a page that uses one.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\"]; left out, every one"},
+					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\", \"types\"]; left out, every one"},
+					"type":         map[string]any{"type": "string", "description": "Optional artifact type manifest to inspect: docs, slides, design, sheets, data, whiteboard, 3d, or all"},
 				},
 			},
 			// not always loaded: only a page that uses a capability needs it,
@@ -327,7 +333,7 @@ func artifactsMCPTools() []any {
 				"type": "object",
 				"properties": map[string]any{
 					"id":              ref,
-					"action":          map[string]any{"type": "string", "enum": []string{"read", "reply", "resolve", "reopen", "delete", "status", "watch"}},
+					"action":          map[string]any{"type": "string", "enum": []string{"read", "reply", "resolve", "reopen", "delete", "status", "watch", "unwatch", "resume_replies"}},
 					"thread_id":       map[string]any{"type": "string", "description": "Comment thread id (for single-thread read, reply, resolve, reopen, delete)"},
 					"comment_id":      map[string]any{"type": "string", "description": "Optional single comment id for delete"},
 					"text":            map[string]any{"type": "string", "description": "Reply text (1 to 4096 bytes UTF-8)"},
@@ -379,19 +385,29 @@ func artifactsMCPTools() []any {
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
+		artifactEndpointsToolDef(ref),
+		artifactReplToolDef(ref),
 		map[string]any{
 			"name":  artifactShareTool,
 			"title": "Share artifact",
-			"description": "Shares an artifact on usemagpie.ai, or stops sharing it: anyone with the link opens its newest version, and each version published after shows at the same link, until it stops being shared or is deleted. " +
-				"Only when the user asks for this artifact to be shared (or to stop): the page, its files and the files people added go public to whoever has the link, and a page that declares db takes its data there, where visitors read and write it; stopping brings the data back. " +
-				"Give the user the link from the answer. Shared already, it brings the link up to the newest version.",
+			"description": "Shares an artifact on usemagpie.ai (or self-hosted share site), stops sharing, manages ACL roles & one-time invite links, or imports/remixes a shared link locally. " +
+				"Only when the user asks: action \"share\" (default), \"unshare\" (or stop:true), \"access\" (read ACL/requests/links), \"set_access\" (access: anyone|invited, default_role, invite_email/invite_role, remove), \"invite_link\" (role, max_uses, ttl_hours), or \"import\" (url, invite_token).",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"id":   ref,
-					"stop": map[string]any{"type": "boolean", "description": "Stop sharing it: the link no longer opens"},
+					"id":           ref,
+					"action":       map[string]any{"type": "string", "enum": []string{"share", "unshare", "access", "set_access", "invite_link", "import"}},
+					"stop":         map[string]any{"type": "boolean", "description": "Stop sharing it: the link no longer opens"},
+					"access":       map[string]any{"type": "string", "enum": []string{"anyone", "invited"}},
+					"default_role": map[string]any{"type": "string", "enum": []string{"view", "comment", "interact", "edit", "admin"}},
+					"invite_email": map[string]any{"type": "string", "description": "Email address to grant an ACL role"},
+					"invite_role":  map[string]any{"type": "string", "enum": []string{"view", "comment", "interact", "edit", "admin"}},
+					"remove":       map[string]any{"type": "string", "description": "ACL subject to remove"},
+					"max_uses":     map[string]any{"type": "integer", "minimum": 1, "description": "Max uses for invite_link (default 1)"},
+					"ttl_hours":    map[string]any{"type": "integer", "minimum": 1, "description": "Optional expiry in hours for invite_link"},
+					"url":          map[string]any{"type": "string", "description": "Shared artifact URL for action \"import\""},
+					"invite_token": map[string]any{"type": "string", "description": "Optional invite token for action \"import\""},
 				},
-				"required": []string{"id"},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true},
 		},
@@ -463,29 +479,31 @@ func (a *artifactSource) UnmarshalJSON(b []byte) error {
 }
 
 type artifactArgs struct {
-	FilePath       string                     `json:"file_path"`
-	FilePaths      []string                   `json:"file_paths"`
-	HTML           *string                    `json:"html"`
-	Title          string                     `json:"title"`
-	Description    string                     `json:"description"`
-	ID             string                     `json:"id"`
-	URL            string                     `json:"url"`
-	Root           string                     `json:"root"`
-	Files          map[string]*artifactSource `json:"files"`
-	Edits          []artifact.FileEdit        `json:"edits"`
-	Label          string                     `json:"label"`
-	Version        flexCount                  `json:"version"`
-	Path           string                     `json:"path"`
-	Paths          []string                   `json:"paths"`
-	OutDir         string                     `json:"out_dir"`
-	Query          string                     `json:"query"`
-	Scope          string                     `json:"scope"`
-	Cursor         string                     `json:"cursor"`
-	PageToken      string                     `json:"page_token"`
-	Limit          flexCount                  `json:"limit"`
-	Icon           *string                    `json:"icon"`
-	SessionContext *string                    `json:"session_context"`
-	Pin            *bool                      `json:"pin"`
+	FilePath        string                     `json:"file_path"`
+	FilePaths       []string                   `json:"file_paths"`
+	HTML            *string                    `json:"html"`
+	Title           string                     `json:"title"`
+	Description     string                     `json:"description"`
+	ID              string                     `json:"id"`
+	URL             string                     `json:"url"`
+	Root            string                     `json:"root"`
+	Files           map[string]*artifactSource `json:"files"`
+	Edits           []artifact.FileEdit        `json:"edits"`
+	Label           string                     `json:"label"`
+	Version         flexCount                  `json:"version"`
+	Force           bool                       `json:"force"`
+	OverwriteUnread bool                       `json:"overwrite_unread"`
+	Path            string                     `json:"path"`
+	Paths           []string                   `json:"paths"`
+	OutDir          string                     `json:"out_dir"`
+	Query           string                     `json:"query"`
+	Scope           string                     `json:"scope"`
+	Cursor          string                     `json:"cursor"`
+	PageToken       string                     `json:"page_token"`
+	Limit           flexCount                  `json:"limit"`
+	Icon            *string                    `json:"icon"`
+	SessionContext  *string                    `json:"session_context"`
+	Pin             *bool                      `json:"pin"`
 	// asset upload / copy / read / delete
 	Asset       bool     `json:"asset"`
 	AssetID     string   `json:"asset_id"`
@@ -525,8 +543,18 @@ type artifactArgs struct {
 	// artifact_room's
 	Room  string `json:"room"`
 	Topic string `json:"topic"`
+	// publish_artifact & artifact_guide type
+	Type string `json:"type"`
 	// share_artifact's
-	Stop bool `json:"stop"`
+	Stop        bool      `json:"stop"`
+	Access      string    `json:"access"`
+	DefaultRole string    `json:"default_role"`
+	InviteEmail string    `json:"invite_email"`
+	InviteRole  string    `json:"invite_role"`
+	Remove      string    `json:"remove"`
+	MaxUses     flexCount `json:"max_uses"`
+	TTLHours    flexCount `json:"ttl_hours"`
+	InviteToken string    `json:"invite_token"`
 }
 
 // artifactCaller is who publishes, and the folder its relative paths are
@@ -651,6 +679,15 @@ func (c *artifactCaller) readLocal(p string, most int64) ([]byte, error) {
 // folder, and what it is.
 func (c *artifactCaller) localFile(p string) (string, fs.FileInfo, error) {
 	p = spelledPath(p)
+	if why := uncpath.Refusal(p); why != "" {
+		return "", nil, errors.New("magpie " + why)
+	}
+	return c.fileAt(p)
+}
+
+// fileAt is localFile for a path whose computer was judged already
+// (uncpath): the caller's own folder may be on one no path may name.
+func (c *artifactCaller) fileAt(p string) (string, fs.FileInfo, error) {
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			// relative to the agent's own folder, which isn't here
@@ -741,7 +778,7 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 		case artifactDeleteTool:
 			said, err = artifactDelete(c, a)
 		case artifactShareTool:
-			said, err = artifactShare(r.Context(), a)
+			said, err = artifactShare(r.Context(), c, a)
 		case artifactDataTool:
 			said, err = artifactData(c, a)
 		case artifactGuideTool:
@@ -752,9 +789,13 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 			said, err = artifactCheckToolCall(r.Context(), c, a)
 		case artifactRoomTool:
 			said, err = artifactRoomToolCall(c, a)
+		case artifactEndpointsTool:
+			said, err = artifactEndpointsToolCall(r.Context(), p.Arguments)
+		case artifactReplTool:
+			said, err = artifactReplToolCall(r.Context(), c, p.Arguments)
 		default:
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " +
-				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactShareTool, artifactDeleteTool}, ", ")}
+				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactEndpointsTool, artifactReplTool, artifactShareTool, artifactDeleteTool}, ", ")}
 		}
 		if err != nil {
 			return toolResult(err.Error(), true), nil
@@ -779,7 +820,7 @@ func artifactGuide(a artifactArgs) (string, error) {
 			}
 		}
 	}
-	return artifact.Guide(names)
+	return artifact.GuideWithType(names, a.Type)
 }
 
 // artifactNamed is the artifact the arguments name, and the version.
@@ -809,6 +850,9 @@ func artifactNamed(a artifactArgs) (*artifact.Artifact, int, error) {
 
 func (c *artifactCaller) localDir(p string) (string, error) {
 	p = spelledPath(p)
+	if why := uncpath.Refusal(p); why != "" {
+		return "", errors.New("magpie " + why)
+	}
 	if !filepath.IsAbs(p) {
 		if c.away() {
 			return "", artifactFarFile(p)
@@ -836,7 +880,10 @@ func (c *artifactCaller) localFileUnder(baseDir, p string) (string, fs.FileInfo,
 	if baseDir != "" {
 		raw := strings.TrimSpace(p)
 		if !strings.HasPrefix(raw, "~/") && raw != "~" && !strings.HasPrefix(raw, "file://") && !filepath.IsAbs(raw) {
-			p = filepath.Join(baseDir, raw)
+			if why := uncpath.Refusal(raw); why != "" {
+				return "", nil, errors.New("magpie " + why)
+			}
+			return c.fileAt(filepath.Join(baseDir, raw))
 		}
 	}
 	return c.localFile(p)
@@ -968,6 +1015,9 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 		SessionContext: a.SessionContext,
 		Pin:            a.Pin,
 	}
+	if a.Force || a.OverwriteUnread {
+		p.Base = 0
+	}
 	if rootDir != "" && p.Cwd == "" {
 		p.Cwd = rootDir
 	}
@@ -1039,6 +1089,27 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 			return "", errors.New("give the page as file_path or as html, not both")
 		case a.HTML != nil:
 			p.Page = []byte(*a.HTML)
+		case a.Type != "" && p.ID == "" && a.FilePath == "":
+			at, ok := artifact.ArtifactTypeByID(a.Type)
+			if !ok {
+				return "", fmt.Errorf("unknown artifact type %q (available: %s)", a.Type, strings.Join(artifact.ArtifactTypeIDs(), ", "))
+			}
+			p.Page = artifact.RenderTypeStarter(at, p.Title, p.Description)
+			if p.Icon == nil && at.Icon != "" {
+				ic := at.Icon
+				p.Icon = &ic
+			}
+			if tc := artifact.TypeCapabilities(at); len(tc) > 0 {
+				if p.Capabilities == nil {
+					p.Capabilities = tc
+				} else {
+					for k, v := range tc {
+						if !p.Capabilities.Has(k) {
+							p.Capabilities[k] = v
+						}
+					}
+				}
+			}
 		case a.FilePath != "":
 			where, fi, err := c.localFileUnder(rootDir, a.FilePath)
 			if err != nil {
@@ -1051,7 +1122,21 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			p.Page = b
+			ext := strings.ToLower(filepath.Ext(where))
+			if ext == ".jsx" || ext == ".tsx" {
+				base := filepath.Base(where)
+				wrapped, werr := artifact.WrapStandaloneJSX(context.Background(), base, string(b), a.Title)
+				if werr != nil {
+					return "", werr
+				}
+				p.Page = wrapped
+				if p.Files == nil {
+					p.Files = map[string][]byte{}
+				}
+				p.Files[base] = b
+			} else {
+				p.Page = b
+			}
 		case p.ID == "":
 			return "", errors.New("give the page: file_path (a local .html file) or html")
 		}
@@ -1613,7 +1698,24 @@ func artifactDelete(c *artifactCaller, a artifactArgs) (string, error) {
 // artifactShare shares the artifact's newest version on usemagpie.ai, or
 // with Stop takes its link down, as Work › Artifacts' Share… and Stop
 // sharing do.
-func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
+func artifactShare(ctx context.Context, c *artifactCaller, a artifactArgs) (string, error) {
+	act := strings.ToLower(strings.TrimSpace(a.Action))
+	if a.Stop && act == "" {
+		act = "unshare"
+	}
+	if act == "" {
+		act = "share"
+	}
+	if act == "import" {
+		if strings.TrimSpace(a.URL) == "" {
+			return "", errors.New("import requires url")
+		}
+		art, err := artifact.ImportShared(ctx, a.URL, a.InviteToken, c.agent)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Imported %q locally: %s\nid: %s, version %d.", art.Title, c.link(art.ID, 0), art.ID, art.Latest().N), nil
+	}
 	art, n, err := artifactNamed(a)
 	if err != nil {
 		return "", err
@@ -1625,7 +1727,8 @@ func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if a.Stop {
+	switch act {
+	case "unshare":
 		if old == nil {
 			return fmt.Sprintf("%q isn't shared.", art.Title), nil
 		}
@@ -1633,26 +1736,60 @@ func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
 			return "", fmt.Errorf("it is still shared at %s: %v", old.URL, err)
 		}
 		return fmt.Sprintf("%q isn't shared any more: %s no longer opens.", art.Title, old.URL), nil
+	case "access":
+		st, err := artifact.GetShareAccess(ctx, art.ID)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(st, "", "  ")
+		return string(b), nil
+	case "set_access":
+		st, err := artifact.SetShareAccess(ctx, art.ID, artifact.ShareAccessPatch{
+			Access:      a.Access,
+			DefaultRole: a.DefaultRole,
+			InviteEmail: a.InviteEmail,
+			InviteRole:  a.InviteRole,
+			Remove:      a.Remove,
+		})
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(st, "", "  ")
+		return string(b), nil
+	case "invite_link":
+		role := a.InviteRole
+		if role == "" {
+			role = a.DefaultRole
+		}
+		ttl := time.Duration(a.TTLHours) * time.Hour
+		link, err := artifact.CreateShareInviteLink(ctx, art.ID, role, int(a.MaxUses), ttl)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(link, "", "  ")
+		return string(b), nil
+	case "share":
+		sh, err := artifact.ShareLatest(ctx, art.ID)
+		if errors.Is(err, artifact.ErrSharedGone) {
+			return "", fmt.Errorf("%q's shared link, %s, was taken down on usemagpie.ai, so it isn't shared any more. Tell the user; share it again only if they ask again", art.Title, old.URL)
+		}
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		if old != nil {
+			fmt.Fprintf(&b, "%q was shared already; its link, %s, shows version %d.", art.Title, sh.URL, sh.Version)
+		} else {
+			fmt.Fprintf(&b, "Shared %q: anyone with its link, %s, opens version %d, and each version published after shows there too.", art.Title, sh.URL, sh.Version)
+		}
+		if sh.Note != "" {
+			fmt.Fprintf(&b, " On the shared copy, %s: say so.", sh.Note)
+		}
+		b.WriteString(" Give the user the link.")
+		return b.String(), nil
+	default:
+		return "", fmt.Errorf("unknown share action %q", act)
 	}
-	sh, err := artifact.ShareLatest(ctx, art.ID)
-	if errors.Is(err, artifact.ErrSharedGone) {
-		// a reported page: never shared again unless the user asks again
-		return "", fmt.Errorf("%q's shared link, %s, was taken down on usemagpie.ai, so it isn't shared any more. Tell the user; share it again only if they ask again", art.Title, old.URL)
-	}
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	if old != nil {
-		fmt.Fprintf(&b, "%q was shared already; its link, %s, shows version %d.", art.Title, sh.URL, sh.Version)
-	} else {
-		fmt.Fprintf(&b, "Shared %q: anyone with its link, %s, opens version %d, and each version published after shows there too.", art.Title, sh.URL, sh.Version)
-	}
-	if sh.Note != "" {
-		fmt.Fprintf(&b, " On the shared copy, %s: say so.", sh.Note)
-	}
-	b.WriteString(" Give the user the link.")
-	return b.String(), nil
 }
 
 // artifactPageRead: r reads an artifact's page, file or asset, which the
@@ -1702,6 +1839,44 @@ func (s *Server) artifactPage(w http.ResponseWriter, r *http.Request) {
 // and assets stay the gateway's, for this computer's browser.
 func ServeArtifactElsewhere(w http.ResponseWriter, r *http.Request, base, ref, name string) {
 	serveArtifact(nil, w, r, base, ref, name, true)
+}
+
+// serveCompiledScript answers with f, a .jsx, .tsx or .ts file of an
+// artifact, as the JavaScript it compiles to, or with why it doesn't. False,
+// with nothing written and f at its start, when f isn't text: a video's
+// segment is a .ts too, and is served as it is.
+func serveCompiledScript(w http.ResponseWriter, r *http.Request, name string, f io.ReadSeeker) bool {
+	src, err := io.ReadAll(io.LimitReader(f, artifact.MaxScriptSource+1))
+	if err != nil {
+		http.Error(w, "the artifact can't be read", http.StatusInternalServerError)
+		return true
+	}
+	if bytes.IndexByte(src, 0) >= 0 {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			http.Error(w, "the artifact can't be read", http.StatusInternalServerError)
+			return true
+		}
+		return false
+	}
+	if len(src) > artifact.MaxScriptSource {
+		http.Error(w, fmt.Sprintf("a script to compile is at most %d MiB: add ?raw=1 for the file itself", artifact.MaxScriptSource>>20), http.StatusRequestEntityTooLarge)
+		return true
+	}
+	compiled, err := artifact.TransformJSX(r.Context(), name, string(src))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return true
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/javascript; charset=utf-8")
+	h.Set("Content-Security-Policy", artifactPageCSP)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	// a module script comes from the page's opaque origin
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, compiled)
+	return true
 }
 
 // serveArtifact serves the page or file name of the artifact version ref
@@ -1766,6 +1941,10 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		ct = "text/html; charset=utf-8"
 	}
 	isHTML := strings.HasPrefix(ct, "text/html")
+	// Transparently compile .jsx/.tsx/.ts supporting scripts on serve (unless ?raw=1).
+	if !page && !isHTML && artifact.IsTranspilableScript(name) && r.URL.Query().Get("raw") != "1" && serveCompiledScript(w, r, name, f) {
+		return
+	}
 	// any other file is served from the disk as it is, a range at a
 	// time: a version's file may be up to artifact.MaxFile, and a video
 	// asks for many ranges
@@ -1802,6 +1981,8 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 			rt.Theme = settings.Shared().Theme
 			if signedInViewer(r) != nil {
 				rt.Blobs = artifactAssetAt(r)
+				// the desktop is this computer's, not the one they view from
+				delete(rt.Caps, "desktop")
 			}
 			body = artifact.WithRuntime(body, rt)
 		}
