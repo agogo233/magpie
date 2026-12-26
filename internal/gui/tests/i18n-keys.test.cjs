@@ -33,6 +33,32 @@ test("a plugin's words are said in every language", () => {
   }
 });
 
+test("a routing group has one name in Chinese", () => {
+  // the page said 路由组 while ten hints still said 路由分组
+  const other = [];
+  for (const { file, dict } of strings().files)
+    for (const lang of ["zh", "zh-TW"])
+      for (const says of Object.values(dict[lang])) if (/路由分[组組]/.test(says)) other.push(`${file} ${lang}: ${says}`);
+  assert.deepEqual(other, []);
+});
+
+test("a line about a routing begins with its name", () => {
+  // "Least used first: {who} goes first." was told by another name than the
+  // one picked in Routing, in zh, zh-TW, ja and de (#11426)
+  const { I18N, files } = strings();
+  const src = require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../assets/plugins/routing/client.js"), "utf8");
+  const names = [...src.matchAll(/const (?:GROUP_)?ROUTE_OPTS = (\[.*\]);/g)].flatMap((l) => [...l[1].matchAll(/\["[\w-]*", "([^"]+)"\]/g)].map((m) => m[1]));
+  assert.ok(names.includes("Least used first") && names.includes("Cheapest first"), `the routings' names are read: ${names}`);
+  const other = [];
+  for (const { file, dict } of files)
+    for (const [lang, words] of Object.entries(dict))
+      for (const [key, says] of Object.entries(words)) {
+        const name = names.find((n) => key.startsWith(n + ": "));
+        if (name && !says.startsWith(I18N[lang][name] + ":") && !says.startsWith(I18N[lang][name] + "：")) other.push(`${file} ${lang}: ${says} (${I18N[lang][name]})`);
+      }
+  assert.deepEqual(other, []);
+});
+
 test("a plugin's words are its own", () => {
   // A word the core or another plugin says too belongs in i18n.js: in a
   // plugin's file, it is English wherever that plugin is off, and a

@@ -232,8 +232,15 @@ type Settings struct {
 	// is shown (the Usage page, the tray panel, Providers' account meters,
 	// the TUI) and changes nothing magpie does: Auto-use resets is still set
 	// in the provider's editor, and the expiry notice (ResetReminder) still
-	// comes. The reset time always stays. Empty, every one is shown.
+	// comes. "credits" is a ChatGPT account's Use credits line on its cards
+	// (Yi_timeL again): the switch stays under the account's ⋯ in the
+	// provider's editor, and credits are spent as set. The reset time always
+	// stays. Empty, every one is shown.
 	CardHide []string `json:"cardHide,omitempty"`
+	// CardColumns is how many of the Usage page's allowance cards stand side
+	// by side (VIDDsys39 on X), 1 to 4 in every width of the window; 0, the
+	// default, as many as fit at their full width.
+	CardColumns int `json:"cardColumns,omitempty"`
 	// DayStart is the hour a day starts at in usage: 0 is midnight, and 1 to
 	// 6 count the small hours before it with the day before (ssharpcc on X,
 	// who codes past 1am). The Usage page, its daily cards and the gateway
@@ -1246,6 +1253,14 @@ type Settings struct {
 	// This computer's own (KeepOwn): magpie at login comes up before the
 	// proxy app, and its reads went out direct.
 	QuotaReads string `json:"quotaReads,omitempty"`
+	// ClaudeReads is QuotaReads for Claude's allowance alone, while the
+	// others are read whenever magpie needs them (WhiCCX on X): "" as they
+	// are, "asked" only when the user asks. Claude Code's /usage is then
+	// never run for the pages' timers, the menu bar, alerts, routing, the
+	// switch to an account with room or a window just started; each goes by
+	// the last reading, or by what Claude Code told as it answered. This
+	// computer's own (KeepOwn), as QuotaReads is.
+	ClaudeReads string `json:"claudeReads,omitempty"`
 	// QuotaEvery is how often, in minutes, magpie reads the allowances in
 	// the background (Axel Burks on Discord), one of QuotaEveries; 0 is
 	// off. The menu bar's number and the alerts share its reading: a read
@@ -1267,6 +1282,10 @@ type Settings struct {
 	// it left before it renews, a reset credit unspent before it runs out;
 	// once each. 0 is off.
 	ResetReminder int `json:"resetReminder,omitempty"`
+	// CheckinAlertOff stops the notification of an account's daily check-in
+	// that magpie's own tries haven't got through, or that needs the user
+	// (join_xin on X); it is told unless turned off.
+	CheckinAlertOff bool `json:"checkinAlertOff,omitempty"`
 	// TurnDoneAlert is how many seconds an agent's turn runs, from the
 	// user's prompt to its last reply, before magpie says it is done with a
 	// notification (itieniu on X): a long task set going while the user
@@ -2836,7 +2855,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.TrayNoActivity = cur.TrayNoActivity
 	s.GatewayMode = cur.GatewayMode
 	s.NoWSLAgents = cur.NoWSLAgents
-	s.QuotaReads, s.QuotaEvery = cur.QuotaReads, cur.QuotaEvery
+	s.QuotaReads, s.ClaudeReads, s.QuotaEvery = cur.QuotaReads, cur.ClaudeReads, cur.QuotaEvery
 	s.NoAccountDiscovery = cur.NoAccountDiscovery
 	s.LAN, s.AllowIPs, s.MTLS, s.HTTPS = cur.LAN, cur.AllowIPs, cur.MTLS, cur.HTTPS
 	s.Tunnels, s.LocalKey = cur.Tunnels, cur.LocalKey
@@ -3333,7 +3352,7 @@ func CheckProxy(p string) error {
 	}
 	if IsSSHAddress(raw) {
 		// a login goes with it, which an address alone can't hold
-		return fmt.Errorf("an SSH server is added as a saved proxy: Settings › Network › Add proxy › SSH")
+		return fmt.Errorf("an SSH server is added as a saved proxy: Settings › Network and sharing › Add proxy › SSH")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || !slices.Contains([]string{"http", "https", "socks5", "socks5h"}, u.Scheme) {
@@ -3989,6 +4008,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	if s.BusyLoad < 0 || s.BusyLoad >= BusyLoadMost {
 		return fmt.Errorf("busy models go last over a load from 1 to %d%%, or 0 for off, not %d", BusyLoadMost-1, s.BusyLoad)
 	}
+	if s.CardColumns < 0 || s.CardColumns > MaxCardColumns {
+		return fmt.Errorf("the allowance cards stand in 1 to %d columns, or 0 for as many as fit, not %d", MaxCardColumns, s.CardColumns)
+	}
 	if s.DayStart < 0 || s.DayStart > 6 {
 		return fmt.Errorf("a day starts at an hour from 0 to 6, not %d", s.DayStart)
 	}
@@ -4039,6 +4061,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	}
 	if s.QuotaReads != "" && s.QuotaReads != "asked" {
 		return fmt.Errorf(`allowances are read "" (whenever magpie needs them) or "asked" (only when asked), not %q`, s.QuotaReads)
+	}
+	if s.ClaudeReads != "" && s.ClaudeReads != "asked" {
+		return fmt.Errorf(`Claude's allowance is read "" (as the others are) or "asked" (only when asked), not %q`, s.ClaudeReads)
 	}
 	if err := CheckPort(s.Port); err != nil {
 		return err
@@ -4546,9 +4571,12 @@ func ids(in []string) []string {
 	return out
 }
 
+// MaxCardColumns is the most CardColumns can be.
+const MaxCardColumns = 4
+
 // CardParts are what CardHide can leave off an allowance card, in the order
 // the card shows them.
-var CardParts = []string{"pace", "whole", "cost", "resets"}
+var CardParts = []string{"pace", "whole", "cost", "resets", "credits"}
 
 // cardHide is CardHide as kept: the parts it knows, once each, in the
 // card's order; nil when none, as every part is shown.

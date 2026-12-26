@@ -41,6 +41,8 @@ import (
 //   - Codex, the same marketplace through `codex plugin marketplace add`
 //     and `codex plugin add` (its loader reads .claude-plugin/plugin.json,
 //     codex-rs core-plugins 0.172; config.toml [plugins."p@magpie-library"]).
+//     It reads no hook's args, so a plugin whose hooks have them goes to it
+//     in parts (plugin_hook_args.go).
 //   - Claude Desktop's Cowork, in each account's cowork_plugins, the way
 //     its own "Upload plugin" puts one there (2.7032's LocalPluginsWriter):
 //     a copy in marketplaces/local-desktop-app-uploads/<name>, listed in
@@ -191,6 +193,16 @@ func (st *nativeState) save() error {
 // update gives another.
 func nativeToken(b *Plugin) string { return b.Hash + "|" + b.Installed + "|" + b.Version }
 
+// laneToken is b's token as agent id is given it: with how magpie makes the
+// copy, where it makes one (agyStage), so that a copy made another way is
+// replaced.
+func laneToken(id string, b *Plugin) string {
+	if id == "agy" {
+		return nativeToken(b) + "|" + agyStaged
+	}
+	return nativeToken(b)
+}
+
 // nativeWhole is whether b can go to an agent as a plugin: as it came,
 // a Claude Code plugin, every part of it still in the library.
 func (l *Library) nativeWhole(b *Plugin) bool {
@@ -295,7 +307,7 @@ func (l *Library) nativeWants(lanes []*nativeLane) (map[string]map[string]*Plugi
 func (l *Library) nativeFor(id string) []*Plugin {
 	var out []*Plugin
 	for _, b := range l.Plugins {
-		if !b.Off && b.nativeTo(id) && l.nativeWhole(b) {
+		if !b.Off && b.nativeTo(id) && l.nativeWhole(b) && b.wholeTo(id) {
 			out = append(out, b)
 		}
 	}
@@ -389,7 +401,7 @@ func deliverNative(lanes []*nativeLane, b *backups, res *Result) (changed, again
 	st.Lanes = map[string]string{}
 	for _, ln := range lanes {
 		st.Lanes[ln.key] = ln.agent
-		st.Wanted[ln.key] = nativeTokens(wants[ln.key])
+		st.Wanted[ln.key] = nativeTokens(ln.agent, wants[ln.key])
 		if st.Given[ln.key] == nil {
 			st.Given[ln.key] = map[string]string{}
 		}
@@ -433,7 +445,7 @@ func deliverNative(lanes []*nativeLane, b *backups, res *Result) (changed, again
 		}
 		for _, name := range slices.Sorted(maps.Keys(want)) {
 			p := want[name]
-			tok := nativeToken(p)
+			tok := laneToken(ln.agent, p)
 			on, err := ln.has(name)
 			if err != nil {
 				// unknown: nothing is installed over it
@@ -474,15 +486,15 @@ func deliverNative(lanes []*nativeLane, b *backups, res *Result) (changed, again
 	}
 	now, _ := l.nativeWants(lanes)
 	return changed, slices.ContainsFunc(lanes, func(ln *nativeLane) bool {
-		return !maps.Equal(nativeTokens(now[ln.key]), st.Wanted[ln.key])
+		return !maps.Equal(nativeTokens(ln.agent, now[ln.key]), st.Wanted[ln.key])
 	})
 }
 
-// nativeTokens are ps' tokens, by name.
-func nativeTokens(ps map[string]*Plugin) map[string]string {
+// nativeTokens are ps' tokens as agent id is given them, by name.
+func nativeTokens(id string, ps map[string]*Plugin) map[string]string {
 	out := map[string]string{}
 	for name, p := range ps {
-		out[name] = nativeToken(p)
+		out[name] = laneToken(id, p)
 	}
 	return out
 }
@@ -513,7 +525,7 @@ func (l *Library) kickNative() {
 		want := map[string]string{}
 		for _, b := range l.nativeFor(id) {
 			if !slices.Contains(st.Elsewhere[key], b.Name) {
-				want[b.Name] = nativeToken(b)
+				want[b.Name] = laneToken(id, b)
 			}
 		}
 		if !maps.Equal(want, st.Wanted[key]) {

@@ -256,6 +256,10 @@ type Agent struct {
 	// Notice, if set, is advice worth showing after a change: agents that
 	// read their config once at start-up need a restart to see it.
 	Notice func() string
+	// Limit, if set, is a notice of what the installed version can't do
+	// with magpie, "" when there is none: said on its row, connected or
+	// not (Cursor Private Inference from 3.35.4)
+	Limit func() string
 	// UA is what the agent's User-Agent begins with, lower-case: how the
 	// gateway tells its requests from others'
 	UA []string
@@ -658,7 +662,7 @@ var Running = func(patterns ...string) bool {
 		return len(patterns) > 0
 	}
 	for _, pat := range patterns {
-		if _, err := proc.Ask(context.Background(), "pgrep", "-f", pat); err == nil {
+		if ps, err := proc.Matching(context.Background(), pat); err == nil && len(ps) > 0 {
 			return true
 		}
 	}

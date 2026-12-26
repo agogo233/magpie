@@ -309,6 +309,8 @@ type agentJSON struct {
 	// StaleCopies: those copies, each with what it is and when it
 	// started, for the opened row to say which is left to reopen and how
 	StaleCopies []agent.StaleCopy `json:"staleCopies,omitempty"`
+	// Limit: what the installed version can't do with magpie (agent.Limit)
+	Limit string `json:"limit,omitempty"`
 	// AppRestart: its desktop app (Claude Desktop, WorkBuddy) running on
 	// what it read before magpie's last change, for the row's Restart
 	// (agent.AppBehind)
@@ -517,6 +519,9 @@ type unlistedJSON struct {
 	Provider string   `json:"provider"`
 	Icon     string   `json:"icon,omitempty"`
 	Groups   []string `json:"groups"`
+	// Grouped: its provider lists the models in no group, and this one is
+	// left to those that have it (provider.LeftToGroups)
+	Grouped bool `json:"grouped,omitempty"`
 }
 
 // unlistedModels lists provider.Unlisted for the page.
@@ -525,7 +530,7 @@ func unlistedModels() []unlistedJSON {
 	if len(es) == 0 {
 		return nil
 	}
-	in := provider.MemberGroups()
+	in, left := provider.MemberGroups(), provider.LeftToGroups("")
 	out := make([]unlistedJSON, 0, len(es))
 	set := settings.Shared() // Model IDs as names, read once for the list
 	for _, e := range es {
@@ -533,7 +538,7 @@ func unlistedModels() []unlistedJSON {
 		if gs == nil {
 			gs = []string{}
 		}
-		out = append(out, unlistedJSON{ID: e.ID, Name: e.Shown(set), Provider: e.Provider.Shown(), Icon: e.Provider.Icon, Groups: gs})
+		out = append(out, unlistedJSON{ID: e.ID, Name: e.Shown(set), Provider: e.Provider.Shown(), Icon: e.Provider.Icon, Groups: gs, Grouped: len(left[e.ID]) > 0})
 	}
 	return out
 }
@@ -768,6 +773,11 @@ type settingsJSON struct {
 	// editor since (provider.HiddenDrawers): it still draws, and is
 	// listed, as picked, with the row saying it is hidden
 	ImageGenHidden bool `json:"imageGenHidden,omitempty"`
+	// CodexNoDraw is set while Codex is signed in to a Free ChatGPT
+	// account, where Codex has no image tool of its own and CodexImages
+	// says nothing (codex_draw.go): how Codex stands with Magpie Image,
+	// library.SelfDrawing's "add", "off" or "on"
+	CodexNoDraw string `json:"codexNoDraw,omitempty"`
 	// the model a video request that names none is made with when
 	// VideoGen names none (gateway.AutoVideomaker), the VideoGen picked
 	// when magpie can't find it any more, and those that can be picked:
@@ -1199,7 +1209,7 @@ func settingsState() settingsJSON {
 		s.TerminalDefault = found.Default
 	}
 	s.FX = costFX(s.Settings)
-	if (s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || s.TurnDoneAlert > 0 || s.MaskAlert) && notifyProblem != nil {
+	if (s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || s.TurnDoneAlert > 0 || s.MaskAlert || !s.CheckinAlertOff) && notifyProblem != nil {
 		s.NotifyProblem = notifyProblem()
 	}
 	s.ProxyNow, s.ProxySource = netproxy.Describe()
@@ -1340,6 +1350,7 @@ func settingsState() settingsJSON {
 		s.ImageGenShown = v
 	}
 	s.ImageGenHidden = gateway.DrawerHidden(s.ImageGen)
+	s.CodexNoDraw = codexNoDraw()
 	s.ImageGenEnds = gateway.PickEnding(s.ImageGen)
 	s.VideoGenAuto, s.VideoGenModels, s.VideoGenMissing = gateway.AutoVideomaker(), []modelRef{}, gateway.VideomakerMissing()
 	for _, p := range provider.All() {
@@ -1436,7 +1447,16 @@ func revalidated(next http.Handler) http.Handler {
 			name = "index.html"
 		}
 		servedAs(rw, name)
-		sum, page, ok := staticSum(name, r.URL.Path == "/")
+		if serveWords(rw, r, name) {
+			return
+		}
+		lang := ""
+		if r.URL.Path == "/" {
+			// the page names its words by the language it will read in
+			lang = readsIn(r)
+			rw.Header().Add("Vary", "Accept-Language")
+		}
+		sum, page, ok := staticSum(name, lang)
 		if !ok {
 			next.ServeHTTP(rw, r)
 			return
@@ -1471,16 +1491,17 @@ var pageFile = lazyre.New(`(src|href)="([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(?
 // browser may answer that reload from its memory cache with the boot.js of
 // the version before, whose pageVersion then never matches and reloads for
 // ever. The version in its address makes the reload ask for a new one.
-// staticSum is the sha256 of a static file, or with root of the page as
-// versionedPage names its files, and that page: made once in a build,
+// staticSum is the sha256 of a static file, or with lang of the page as
+// servedPage names its files, its words in lang alone (spokenPage), and
+// that page: made once in a build,
 // whose files never change (staticFixed). Each load read every file
 // whole and hashed it again, the page's scripts twice, ~17 MB of a page
 // load with app.js alone over a megabyte (#2278). ok is false for a file
 // that can't be read, which isn't kept.
-func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
+func staticSum(name, lang string) (sum [32]byte, page []byte, ok bool) {
 	key := name
-	if root {
-		key = "/"
+	if lang != "" {
+		key = "/" + lang
 	}
 	if staticFixed {
 		if v, hit := staticSums.Load(key); hit {
@@ -1488,13 +1509,17 @@ func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
 			return a.sum, a.page, true
 		}
 	}
-	if root {
+	if lang != "" {
 		b, err := fs.ReadFile(staticFS(), name)
 		if err != nil {
 			return sum, nil, false
 		}
-		page = servedPage(b)
+		page = servedPage(spokenPage(b, lang))
 		sum = sha256.Sum256(page)
+	} else if at, known := packedSum(name); known && staticFixed {
+		// a release's zip says it: the first page load unpacked all of
+		// the UI's scripts to hash them, ~70 MB of allocations (#2278)
+		return at, nil, true
 	} else {
 		// hashed as it is read: ReadFile copied each file whole, ~10 MB
 		// of the UI's files on a launch's first page load
@@ -1516,7 +1541,7 @@ func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
 	return sum, page, true
 }
 
-// staticSums are staticSum's answers by name ("/" for the page).
+// staticSums are staticSum's answers by name ("/ja" for the page in ja).
 var staticSums sync.Map
 
 type staticFile struct {
@@ -1551,7 +1576,7 @@ func moduleMap() []byte {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") {
 			return nil
 		}
-		if sum, _, ok := staticSum(p, false); ok {
+		if sum, _, ok := staticSum(p, ""); ok {
 			imports["./"+p] = "./" + p + "?v=" + hex.EncodeToString(sum[:6])
 		}
 		return nil
@@ -1572,7 +1597,7 @@ func versionedPage(page []byte) []byte {
 		if string(g[2]) == "boot.js" {
 			return []byte(fmt.Sprintf(`%s="boot.js?v=%s"`, g[1], url.QueryEscape(Version)))
 		}
-		sum, _, ok := staticSum(string(g[2]), false)
+		sum, _, ok := staticSum(string(g[2]), "")
 		if !ok {
 			return m
 		}
@@ -2368,8 +2393,8 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		// an alert turned on or moved is looked at now, the Mac asked for its
 		// leave to notify as it is turned on (#368)
-		if (in.UsageAlert != cur.UsageAlert || in.BalanceAlert != cur.BalanceAlert || in.ResetReminder != cur.ResetReminder || in.TurnDoneAlert != cur.TurnDoneAlert || in.MaskAlert != cur.MaskAlert) &&
-			(in.UsageAlert > 0 || in.BalanceAlert > 0 || in.ResetReminder > 0 || in.TurnDoneAlert > 0 || in.MaskAlert) && onAlerts != nil {
+		if ((in.UsageAlert != cur.UsageAlert || in.BalanceAlert != cur.BalanceAlert || in.ResetReminder != cur.ResetReminder || in.TurnDoneAlert != cur.TurnDoneAlert || in.MaskAlert != cur.MaskAlert) &&
+			(in.UsageAlert > 0 || in.BalanceAlert > 0 || in.ResetReminder > 0 || in.TurnDoneAlert > 0 || in.MaskAlert) || cur.CheckinAlertOff && !in.CheckinAlertOff) && onAlerts != nil {
 			onAlerts()
 		}
 		// the tray menu follows the page's language (#301)
@@ -2412,17 +2437,24 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		writeJSON(rw, settingsState())
 	})
 	// when allowances are read: whenever magpie needs them, or only when
-	// the user asks (#1518)
+	// the user asks (#1518); claude is Claude's alone (WhiCCX on X). One
+	// left out stays as it is.
 	mux.HandleFunc("POST /api/settings/quota-reads", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Reads string `json:"reads"`
+			Reads  *string `json:"reads"`
+			Claude *string `json:"claude"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
 		s := settings.Load()
-		s.QuotaReads = in.Reads
+		if in.Reads != nil {
+			s.QuotaReads = *in.Reads
+		}
+		if in.Claude != nil {
+			s.ClaudeReads = *in.Claude
+		}
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return
@@ -3224,6 +3256,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	mux.HandleFunc("POST /api/settings/codex-draw", giveCodexDrawing)
 	// the service tier every request of Codex's goes at (JackyFill on X):
 	// "" as Codex asks it, "default" with none, "priority" or "ultrafast"
 	mux.HandleFunc("POST /api/settings/codex-service-tier", func(rw http.ResponseWriter, r *http.Request) {
@@ -4606,6 +4639,9 @@ func held(h http.Handler) http.Handler {
 			defer filememo.Hold()()
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/sessions") || strings.HasPrefix(r.URL.Path, "/api/usage") {
+			if strings.HasPrefix(r.URL.Path, "/api/sessions") {
+				historyAsked.Or(askedSessions)
+			}
 			// a page waits on the session files: the warm-up reading
 			// them reads at full speed meanwhile
 			defer sessions.Ask()()
@@ -4737,6 +4773,9 @@ func state() stateJSON {
 		aj.NoNames = a.NoNames
 		aj.Drift = a.Drift()
 		aj.Wired = a.Wired()
+		if a.Limit != nil {
+			aj.Limit = a.Limit()
+		}
 		if aj.Wired {
 			aj.StaleCopies = a.StaleCopies()
 			aj.Stale = len(aj.StaleCopies)
@@ -5322,8 +5361,11 @@ func fail(rw http.ResponseWriter, err error) {
 	}
 	// a shared group usemagpie.ai took down, or no site to share on: an
 	// i18n.js key (said)
-	if code, said := groupGone(err); code != "" {
+	if code, said, group := groupGone(err); code != "" {
 		out["code"], out["said"] = code, said
+		if group != "" {
+			out["group"] = group
+		}
 	}
 	if code, said := libGone(err); code != "" {
 		out["code"], out["said"] = code, said

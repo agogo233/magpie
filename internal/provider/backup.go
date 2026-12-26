@@ -204,12 +204,22 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 	if err := store(f); err != nil {
 		return err
 	}
-	// the groups the other computer doesn't have are gone here too
+	// the groups the other computer doesn't have are gone here too, but
+	// one new here that went by the id before is that group, renamed there
 	var gone []string
 	for _, g := range before {
-		if !g.Hidden && !slices.ContainsFunc(f.Groups, func(n Group) bool { return n.ID == g.ID && !n.Hidden }) {
-			gone = append(gone, g.ID)
+		if g.Hidden || slices.ContainsFunc(f.Groups, func(n Group) bool { return n.ID == g.ID && !n.Hidden }) {
+			continue
 		}
+		i := slices.IndexFunc(f.Groups, func(n Group) bool {
+			_, had := hereGroups[n.ID]
+			return !n.Hidden && !had && slices.Contains(n.Former, g.ID)
+		})
+		if i < 0 {
+			gone = append(gone, g.ID)
+			continue
+		}
+		groupRenamed(g.ID, f.Groups[i].ID)
 	}
 	groupsGone(gone)
 	return nil
@@ -233,12 +243,19 @@ func Carried(keys bool) ([]plugin.Entry, error) {
 		if plugin.IsPath(e.Spec) {
 			continue
 		}
-		if !keys {
-			e.Options = withoutSecretOptions(e.Options)
-		}
+		e.Options = CarriedOptions(e.Options, keys)
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// CarriedOptions is a plugin's options as another computer gets them:
+// without keys, those whose names look like one are left out.
+func CarriedOptions(opts map[string]any, keys bool) map[string]any {
+	if keys {
+		return opts
+	}
+	return withoutSecretOptions(opts)
 }
 
 // withoutSecretOptions is opts without the values whose names look like a
