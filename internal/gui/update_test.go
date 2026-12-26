@@ -192,7 +192,7 @@ func TestUpdateFetchDue(t *testing.T) {
 		{"error with no retry", auto, "error", false, now.Add(-time.Hour), false},
 		{"ready", auto, "ready", false, now.Add(-time.Hour), false},
 		{"latest", auto, "latest", false, now.Add(-time.Hour), false},
-		{"downloads on a click", settings.Settings{NoAutoDownload: true}, "found", false, now, false},
+		{"downloads on a click", settings.Settings{NoAutoUpdateSet: true, NoAutoDownload: true}, "found", false, now, false},
 		{"never asks", settings.Settings{NoAutoUpdate: true}, "found", false, now, false},
 	} {
 		if got := fetchDue(c.s, c.state, c.retry, true, c.last, now); got != c.want {
