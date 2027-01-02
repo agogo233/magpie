@@ -255,13 +255,15 @@ type unservedJSON struct {
 // picker on Windows doesn't read), and the key typed there. Say: what is
 // wrong instead (agent.Chosen.Say), Mark how the row draws it, with no file
 // to choose again: the app still sends the plain word it was given before
-// ("wait"), or there is no key to give ("bad").
+// ("wait"), or there is no key to give ("bad"). Address is the gateway's,
+// for an app that takes that and the key instead of a file.
 type chosenInJSON struct {
-	Where string `json:"where"`
-	Path  string `json:"path"`
-	Key   string `json:"key"`
-	Say   string `json:"say,omitempty"`
-	Mark  string `json:"mark,omitempty"`
+	Where   string `json:"where"`
+	Path    string `json:"path"`
+	Address string `json:"address,omitempty"`
+	Key     string `json:"key"`
+	Say     string `json:"say,omitempty"`
+	Mark    string `json:"mark,omitempty"`
 }
 
 // chosenInOf is c of the agent whose file is at path, as the row has it.
@@ -271,6 +273,10 @@ func chosenInOf(path string, c agent.Chosen) *chosenInJSON {
 		return &chosenInJSON{Where: c.Where, Say: c.Say, Mark: "bad"}
 	case c.Old:
 		return &chosenInJSON{Where: c.Where, Key: c.Key, Say: c.Say, Mark: "wait"}
+	case c.Address != "":
+		return &chosenInJSON{Where: c.Where, Address: c.Address, Key: c.Key, Say: c.Say}
+	case c.Say != "":
+		return &chosenInJSON{Where: c.Where, Say: c.Say, Mark: "wait"}
 	}
 	return &chosenInJSON{Where: c.Where, Path: path, Key: c.Key}
 }
@@ -330,6 +336,10 @@ type agentJSON struct {
 	// Isolated: Claude Desktop's Claude Magpie app (#5671), only where it
 	// can be (macOS): whether it is on, and the app
 	Isolated *agent.DesktopIsolated `json:"isolated,omitempty"`
+	// DeskSessions: Claude Desktop's sessions listed the same on and off
+	// magpie (#12126), only where they can be: whether that is on, and what
+	// the row says of it
+	DeskSessions *agent.DesktopSessions `json:"deskSessions,omitempty"`
 	// TwinCode: this Claude Code folder is Claude Magpie's Code tab's,
 	// which is on magpie through Claude Magpie (agent.DesktopTwinCode)
 	TwinCode bool `json:"twinCode,omitempty"`
@@ -1898,6 +1908,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	})
 	omarchyRoutes(mux, w)
 	fontRoutes(mux, isWeb(w), !fonts.Available, fonts.List)
+	dropOldState()
 	mux.HandleFunc("GET /api/state", func(rw http.ResponseWriter, r *http.Request) {
 		// the panel and its model picker load from here: an account still
 		// without its vendor's list (one whose try at start-up failed) is
@@ -2106,6 +2117,31 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		writeJSON(rw, state())
+	})
+	// Claude Desktop's sessions listed the same on and off magpie (#12126),
+	// or no longer; and what magpie wrote for it taken back
+	mux.HandleFunc("POST /api/settings/desktop-sessions", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := agent.SetDesktopSessions(in.On); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, state())
+	})
+	mux.HandleFunc("POST /api/settings/desktop-sessions/undo", func(rw http.ResponseWriter, r *http.Request) {
+		back, err := agent.UndoDesktopSessions(r.Context())
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, struct {
+			State any `json:"state"`
+			Back  int `json:"back"`
+		}{state(), back})
 	})
 	// an agent's own telemetry off, or back (agent/telemetry.go)
 	mux.HandleFunc("POST /api/agents/telemetry/{id}", func(rw http.ResponseWriter, r *http.Request) {
@@ -4918,6 +4954,9 @@ func state() stateJSON {
 				if iso.On {
 					aj.Name = desktopiso.Name
 				}
+			}
+			if same, ok := agent.DesktopSessionsHere(); ok {
+				aj.DeskSessions = &same
 			}
 		}
 		if !aj.Wired && agent.DesktopTwinCode(a) {
